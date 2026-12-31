@@ -109,7 +109,18 @@ test('pages and admin redirect behave', async () => {
   const home = await request('/')
   assert.equal(home.res.status, 200)
   assert.match(home.text, /jacob bingo/)
+  assert.match(home.text, /apple-touch-icon/)
+  assert.match(home.text, /site\.webmanifest/)
   assert.equal(home.res.headers.get('cache-control'), 'no-cache')
+
+  const touchIcon = await request('/apple-touch-icon.png')
+  assert.equal(touchIcon.res.status, 200)
+  assert.equal(touchIcon.res.headers.get('content-type'), 'image/png')
+
+  const manifest = await request('/site.webmanifest')
+  assert.equal(manifest.res.status, 200)
+  assert.equal(manifest.data.short_name, 'bingo')
+  assert.equal(manifest.data.icons.length, 3)
 
   const admin = await request('/admin', { redirect: 'manual' })
   assert.equal(admin.res.status, 302)
