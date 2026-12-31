@@ -27,6 +27,7 @@ import {
   isBotUserAgent,
   validateSlackWebhookUrl,
 } from './notify.js'
+import { shuffleArray } from './shuffle.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC_DIR = path.join(__dirname, '..', 'public')
@@ -79,7 +80,12 @@ function makeLoginLimiter() {
   return { check, fail, reset }
 }
 
-export function createApp({ pool, now = () => Date.now(), notifier = null }) {
+export function createApp({
+  pool,
+  now = () => Date.now(),
+  notifier = null,
+  shuffle = shuffleArray,
+}) {
   const app = express()
   const production = process.env.NODE_ENV === 'production'
   const loginLimiter = makeLoginLimiter()
@@ -443,13 +449,56 @@ export function createApp({ pool, now = () => Date.now(), notifier = null }) {
 
   app.post('/api/admin/setup/lock', requireAuth, async (req, res) => {
     const t = now()
-    const settings = await getSettings(pool)
-    const lock = computeLock(settings.editCycle, t)
-    if (lock.phase !== 'setup') {
-      return res.status(409).json({ error: 'setup_already_locked', lock })
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const cycleResult = await client.query(
+        "SELECT value FROM settings WHERE key = 'edit_cycle' FOR UPDATE",
+      )
+      const editCycle =
+        cycleResult.rows[0]?.value || { setupComplete: false, requestedAt: null }
+      const lock = computeLock(editCycle, t)
+      if (lock.phase !== 'setup') {
+        await client.query('ROLLBACK')
+        return res.status(409).json({ error: 'setup_already_locked', lock })
+      }
+
+      const { rows } = await client.query(
+        `SELECT id, resolution, public_visible, completed, completed_at
+         FROM squares
+         WHERE id <> $1
+         ORDER BY id
+         FOR UPDATE`,
+        [FREE_ID],
+      )
+      const positions = rows.map((row) => row.id)
+      const tiles = rows.map((row) => ({
+        resolution: row.resolution,
+        publicVisible: row.public_visible,
+        completed: row.completed,
+        completedAt: row.completed_at,
+      }))
+      const shuffled = shuffle(tiles)
+      for (let i = 0; i < positions.length; i++) {
+        const tile = shuffled[i]
+        await client.query(
+          `UPDATE squares
+           SET resolution = $2, public_visible = $3, completed = $4, completed_at = $5
+           WHERE id = $1`,
+          [positions[i], tile.resolution, tile.publicVisible, tile.completed, tile.completedAt],
+        )
+      }
+
+      await setSetting(pool, 'edit_cycle', { setupComplete: true, requestedAt: null }, client)
+      await client.query('COMMIT')
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      client.release()
     }
-    await setSetting(pool, 'edit_cycle', { setupComplete: true, requestedAt: null })
-    slack.notify({ text: '🔒 resolutions locked in' })
+
+    slack.notify({ text: '🔒 resolutions locked in and shuffled' })
     res.json(await buildAdminBoard(t))
   })
 

@@ -78,7 +78,12 @@ beforeEach(async () => {
       testSends.push({ url, text })
     },
   }
-  const app = createApp({ pool, now: () => clock, notifier: fakeNotifier })
+  const app = createApp({
+    pool,
+    now: () => clock,
+    notifier: fakeNotifier,
+    shuffle: (items) => [...items].reverse(),
+  })
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve)
   })
@@ -383,6 +388,59 @@ test('setup allows setting resolutions, then lock in runs the wait 1h, open 3h, 
   })
   assert.equal(r.res.status, 400)
   assert.equal(r.data.error, 'free_square')
+})
+
+test('locking in setup shuffles tiles across the 24 non-centre positions', async () => {
+  const cookie = await login('201205', '10.0.0.15')
+
+  // Make one tile distinctive, including visibility, to prove whole tiles move.
+  let r = await request('/api/admin/squares/0', {
+    method: 'POST',
+    cookie,
+    body: { resolution: 'Tile zero', publicVisible: false },
+  })
+  assert.equal(r.res.status, 200)
+
+  const before = await request('/api/admin/board', { cookie })
+  const beforeTiles = before.data.squares
+    .filter((square) => !square.isFree)
+    .map((square) => square.resolution)
+  const lastBefore = before.data.squares.find((square) => square.id === 24)
+
+  r = await request('/api/admin/setup/lock', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  const after = r.data
+
+  const centre = after.squares.find((square) => square.id === 12)
+  assert.equal(centre.isFree, true)
+  assert.equal(centre.completed, true)
+  assert.equal(centre.resolution, '')
+
+  const afterTiles = after.squares
+    .filter((square) => !square.isFree)
+    .map((square) => square.resolution)
+  assert.deepEqual(afterTiles, [...beforeTiles].reverse())
+  assert.deepEqual([...afterTiles].sort(), [...beforeTiles].sort())
+
+  const square24 = after.squares.find((square) => square.id === 24)
+  assert.equal(square24.resolution, 'Tile zero')
+  assert.equal(square24.publicVisible, false)
+  const square0 = after.squares.find((square) => square.id === 0)
+  assert.equal(square0.resolution, lastBefore.resolution)
+
+  const pub = await request('/api/board')
+  assert.equal(pub.data.squares.find((square) => square.id === 24).resolution, null)
+  assert.equal(pub.data.squares.find((square) => square.id === 24).hidden, true)
+  assert.equal(pub.data.squares.find((square) => square.id === 0).resolution, lastBefore.resolution)
+})
+
+test('fresh shuffle preserves items and uses the random source', async () => {
+  const { shuffleArray } = await import('../server/shuffle.js')
+  const original = ['a', 'b', 'c', 'd']
+  const shuffled = shuffleArray(original, () => 0)
+  assert.deepEqual(shuffled, ['b', 'c', 'd', 'a'])
+  assert.deepEqual([...shuffled].sort(), [...original].sort())
+  assert.deepEqual(original, ['a', 'b', 'c', 'd'])
 })
 
 test('changing the PIN rotates sessions and replaces the old PIN', async () => {

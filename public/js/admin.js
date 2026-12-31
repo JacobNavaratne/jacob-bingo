@@ -84,7 +84,7 @@ function paintLockCopy() {
 
   if (lock.phase === 'setup') {
     lockBadge.textContent = 'setup'
-    lockStatus.textContent = 'set your resolutions, then lock them in'
+    lockStatus.textContent = 'set your resolutions, then lock them in (shuffles)'
     lockRequest.hidden = false
     lockRequest.disabled = false
     lockRequest.textContent = 'lock in resolutions'
@@ -286,7 +286,7 @@ if (lockRequest) {
     const phase = board.lock.phase
     if (phase === 'setup') {
       const ok = window.confirm(
-        'Lock in your resolutions? Changing them after this needs a 1-hour wait.',
+        'Lock in and shuffle your resolutions? Changing them after this needs a 1-hour wait.',
       )
       if (!ok) return
     } else if (phase !== 'locked') {
@@ -300,7 +300,7 @@ if (lockRequest) {
         { method: 'POST' },
       )
       applyBoard(next)
-      toast(phase === 'setup' ? 'resolutions locked in.' : '1-hour wait started.', 'success')
+      toast(phase === 'setup' ? 'resolutions shuffled and locked in.' : '1-hour wait started.', 'success')
     } catch (error) {
       if (handleUnauthorized(error)) return
       if (error.data?.lock) {
