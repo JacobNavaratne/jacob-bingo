@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#282828" />
+    <title>jacob bingo · 2027</title>
+    <meta name="description" content="Jacob's 2027 new year's bingo board." />
+    <meta property="og:title" content="jacob bingo · 2027" />
+    <meta property="og:description" content="twenty-four resolutions, one free square, and a whole year to cross them off." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/css/style.css?v=1" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="site-head">
+        <a class="brand" href="/">jacob <span>bingo</span></a>
+        <div class="head-meta">
+          <span>2027</span>
+          <span class="head-dot">·</span>
+          <a href="/login">owner</a>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <p class="kicker">new year's bingo · 2027</p>
+          <h1>twenty-four things,<br /><em>one very good year.</em></h1>
+          <p class="hero-sub">
+            a 5 by 5 board instead of resolutions. the middle square is already a freebie, and every
+            completed row, column and diagonal counts.
+          </p>
+          <div class="line-counter-wrap">
+            <div id="line-counter" class="line-counter" hidden>
+              <span class="line-counter-label">bingo</span>
+              <span class="line-counter-count">
+                <strong id="line-count">0</strong>
+                <span id="line-word">lines</span>
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section class="board-wrap" aria-label="Bingo board">
+          <div id="loading" class="loading">
+            <span class="loading-dots"><i></i><i></i><i></i></span>
+            <span>loading the board</span>
+          </div>
+
+          <div id="error-panel" class="error-panel" hidden>
+            <p>the board could not be loaded. check your connection and try again.</p>
+            <button type="button" class="btn" id="retry-btn">try again</button>
+          </div>
+
+          <div id="locked-panel" class="locked-panel" hidden>
+            <div class="locked-icon" aria-hidden="true">🔒</div>
+            <h2>the board is taking a break.</h2>
+            <p>jacob has turned the public view off for now. check back soon.</p>
+          </div>
+
+          <div id="board-region" hidden>
+            <div id="desktop-grid" class="grid" aria-label="Bingo grid"></div>
+
+            <div class="mobile-board">
+              <div class="mini-wrap">
+                <p class="mobile-hint">tap a square to peek</p>
+                <div id="mini-grid" class="mini-grid" aria-label="Mini bingo overview"></div>
+              </div>
+
+              <div class="row-deck-head">
+                <div id="row-pills" class="row-pills" role="group" aria-label="Choose a row"></div>
+                <div class="deck-arrows">
+                  <button type="button" id="deck-prev" class="deck-arrow" aria-label="Previous row">←</button>
+                  <button type="button" id="deck-next" class="deck-arrow" aria-label="Next row">→</button>
+                </div>
+              </div>
+
+              <div id="row-deck" class="row-deck" aria-label="Bingo rows"></div>
+              <div id="deck-dots" class="deck-dots" aria-hidden="true"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <p>twenty-four resolutions · 2027</p>
+        <p><a href="/login">owner login</a></p>
+      </footer>
+    </div>
+
+    <dialog id="tile-dialog" class="modal detail-modal" aria-labelledby="detail-text">
+      <div class="detail-top">
+        <span id="detail-emoji" class="detail-emoji" aria-hidden="true"></span>
+        <button type="button" class="modal-close" id="detail-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="detail-kicker" class="panel-kicker">square</p>
+        <p id="detail-text" class="detail-text"></p>
+        <p id="detail-status" class="status-chip"></p>
+      </div>
+    </dialog>
+
+    <noscript>
+      <p style="text-align: center; padding: 2rem">this board needs javascript to load.</p>
+    </noscript>
+    <script type="module" src="/js/public.js?v=1"></script>
+  </body>
+</html>

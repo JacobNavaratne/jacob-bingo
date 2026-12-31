@@ -1,0 +1,436 @@
+import test, { after, afterEach, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { createApp } from '../server/app.js'
+import { createPool, migrate, resetDatabase } from '../server/db.js'
+
+const user = encodeURIComponent(process.env.USER || 'postgres')
+const testUrl =
+  process.env.TEST_DATABASE_URL ||
+  `postgresql://${user}@localhost:5432/jacob_bingo_test`
+
+const BASE_CLOCK = Date.UTC(2027, 0, 1, 12, 0, 0)
+let pool
+let server
+let baseUrl
+let clock
+
+function makeRequest() {
+  return async function request(path, options = {}) {
+    const headers = { ...(options.headers || {}) }
+    if (options.cookie) headers.cookie = options.cookie
+    if (options.ip) headers['x-forwarded-for'] = options.ip
+    let body
+    if (options.body !== undefined) {
+      headers['content-type'] = 'application/json'
+      body = JSON.stringify(options.body)
+    }
+    const res = await fetch(baseUrl + path, {
+      method: options.method || 'GET',
+      headers,
+      body,
+      redirect: options.redirect || 'follow',
+    })
+    const text = await res.text()
+    let data = null
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = null
+    }
+    return { res, data, text }
+  }
+}
+
+let request
+
+async function login(pin = '201205', ip = '10.0.0.1') {
+  const { res } = await request('/api/login', {
+    method: 'POST',
+    body: { pin },
+    ip,
+  })
+  assert.equal(res.status, 200)
+  const setCookie = res.headers.getSetCookie?.()[0] || res.headers.get('set-cookie')
+  return setCookie.split(';')[0]
+}
+
+before(() => {
+  pool = createPool(testUrl)
+})
+
+beforeEach(async () => {
+  await resetDatabase(pool)
+  await migrate(pool)
+  clock = BASE_CLOCK
+  const app = createApp({ pool, now: () => clock })
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', resolve)
+  })
+  baseUrl = `http://127.0.0.1:${server.address().port}`
+  request = makeRequest()
+})
+
+afterEach(async () => {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve))
+    server = null
+  }
+})
+
+after(async () => {
+  await pool.end()
+})
+
+test('public board is seeded, has 25 squares with an empty crossed-off centre, and is safe', async () => {
+  const { res, data, text } = await request('/api/board')
+  assert.equal(res.status, 200)
+  assert.equal(data.year, 2027)
+  assert.equal(data.publicEnabled, true)
+  assert.equal(data.squares.length, 25)
+  const centre = data.squares.find((square) => square.id === 12)
+  assert.equal(centre.isFree, true)
+  assert.equal(centre.completed, true)
+  assert.equal(centre.resolution, null)
+  assert.equal(data.lines.count, 0)
+  assert.equal(data.lines.total, 12)
+  assert.ok(!text.includes('"pin"'))
+  assert.ok(!text.includes('salt'))
+  assert.ok(!text.includes('hash'))
+  assert.ok(!text.includes('publicVisible'))
+  assert.ok(data.squares.every((square) => !('publicVisible' in square)))
+  assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/)
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('x-frame-options'), 'DENY')
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+})
+
+test('pages and admin redirect behave', async () => {
+  const home = await request('/')
+  assert.equal(home.res.status, 200)
+  assert.match(home.text, /jacob bingo/)
+  assert.equal(home.res.headers.get('cache-control'), 'no-cache')
+
+  const admin = await request('/admin', { redirect: 'manual' })
+  assert.equal(admin.res.status, 302)
+  assert.equal(admin.res.headers.get('location'), '/login?next=/admin')
+
+  const loginPage = await request('/login')
+  assert.equal(loginPage.res.status, 200)
+  assert.match(loginPage.text, /enter the pin/)
+
+  const missing = await request('/api/nope')
+  assert.equal(missing.res.status, 404)
+  assert.equal(missing.data.error, 'not_found')
+})
+
+test('admin requires auth, login works, session cookie flags are set, logout revokes', async () => {
+  let r = await request('/api/admin/board')
+  assert.equal(r.res.status, 401)
+
+  r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '000000' },
+    ip: '10.0.0.2',
+  })
+  assert.equal(r.res.status, 401)
+  assert.equal(r.data.error, 'invalid_pin')
+
+  r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '201205' },
+    ip: '10.0.0.2',
+  })
+  assert.equal(r.res.status, 200)
+  const setCookie = r.res.headers.getSetCookie?.()[0] || r.res.headers.get('set-cookie')
+  assert.match(setCookie, /HttpOnly/)
+  assert.match(setCookie, /SameSite=Lax/)
+  assert.match(setCookie, /Path=\//)
+  const cookie = setCookie.split(';')[0]
+
+  r = await request('/api/admin/board', { cookie })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.squares.length, 25)
+  assert.equal(r.data.lock.phase, 'locked')
+  assert.equal(r.data.lock.canRequest, true)
+  assert.equal(r.data.lock.canEdit, false)
+
+  r = await request('/api/logout', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  r = await request('/api/admin/board', { cookie })
+  assert.equal(r.res.status, 401)
+})
+
+test('hidden squares still count for bingo publicly and wording never leaks', async () => {
+  const cookie = await login('201205', '10.0.0.3')
+  for (let id = 0; id <= 4; id++) {
+    const body = { completed: true }
+    if (id === 0) body.publicVisible = false
+    const r = await request(`/api/admin/squares/${id}`, {
+      method: 'POST',
+      cookie,
+      body,
+    })
+    assert.equal(r.res.status, 200)
+  }
+
+  let pub = await request('/api/board')
+  assert.equal(pub.data.lines.count, 1)
+  const hidden = pub.data.squares.find((square) => square.id === 0)
+  assert.equal(hidden.hidden, true)
+  assert.equal(hidden.completed, true)
+  assert.equal(hidden.resolution, null)
+  assert.ok(!pub.text.includes('Ship a project that strangers actually use'))
+
+  let r = await request('/api/admin/board-public', {
+    method: 'POST',
+    cookie,
+    body: { publicEnabled: false },
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.publicEnabled, false)
+
+  pub = await request('/api/board')
+  assert.equal(pub.data.publicEnabled, false)
+  assert.equal(pub.data.squares.length, 0)
+  assert.equal(pub.data.lines.count, 0)
+  assert.ok(!pub.text.includes('Ship a project'))
+
+  const admin = await request('/api/admin/board', { cookie })
+  assert.equal(admin.data.squares.length, 25)
+  assert.ok(admin.data.squares[0].resolution.includes('Ship a project'))
+
+  r = await request('/api/admin/board-public', {
+    method: 'POST',
+    cookie,
+    body: { publicEnabled: true },
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.publicEnabled, true)
+  pub = await request('/api/board')
+  assert.equal(pub.data.publicEnabled, true)
+  assert.ok(!pub.text.includes('Ship a project that strangers actually use'))
+})
+
+test('edit window follows wait 1h, open 3h, cooldown 2h, then idle', async () => {
+  const cookie = await login('201205', '10.0.0.4')
+  const hour = 60 * 60 * 1000
+
+  let r = await request('/api/admin/squares/0', {
+    method: 'POST',
+    cookie,
+    body: { resolution: 'New wording' },
+  })
+  assert.equal(r.res.status, 409)
+  assert.equal(r.data.error, 'edit_locked')
+
+  // Non-wording edits still work while locked.
+  r = await request('/api/admin/squares/1', {
+    method: 'POST',
+    cookie,
+    body: { publicVisible: false, completed: true },
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.squares[1].completed, true)
+  assert.equal(r.data.squares[1].publicVisible, false)
+
+  r = await request('/api/admin/edit-window/request', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.lock.phase, 'waiting')
+  assert.equal(r.data.lock.requestedAt, BASE_CLOCK)
+
+  r = await request('/api/admin/edit-window/request', { method: 'POST', cookie })
+  assert.equal(r.res.status, 409)
+  assert.equal(r.data.error, 'wait_not_available')
+
+  clock = BASE_CLOCK + 59 * 60 * 1000
+  r = await request('/api/admin/squares/0', {
+    method: 'POST',
+    cookie,
+    body: { resolution: 'Too early' },
+  })
+  assert.equal(r.res.status, 409)
+  r = await request('/api/admin/board', { cookie })
+  assert.equal(r.data.lock.phase, 'waiting')
+  assert.equal(r.data.lock.remainingMs, 60 * 1000)
+
+  clock = BASE_CLOCK + hour
+  r = await request('/api/admin/board', { cookie })
+  assert.equal(r.data.lock.phase, 'open')
+  assert.equal(r.data.lock.canEdit, true)
+
+  r = await request('/api/admin/squares/0', {
+    method: 'POST',
+    cookie,
+    body: { resolution: 'New wording' },
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.squares.find((square) => square.id === 0).resolution, 'New wording')
+
+  const pub = await request('/api/board')
+  assert.equal(
+    pub.data.squares.find((square) => square.id === 0).resolution,
+    'New wording',
+  )
+
+  clock = BASE_CLOCK + 4 * hour
+  r = await request('/api/admin/board', { cookie })
+  assert.equal(r.data.lock.phase, 'cooldown')
+  assert.equal(r.data.lock.canEdit, false)
+
+  r = await request('/api/admin/squares/0', {
+    method: 'POST',
+    cookie,
+    body: { resolution: 'Blocked wording' },
+  })
+  assert.equal(r.res.status, 409)
+
+  r = await request('/api/admin/edit-window/request', { method: 'POST', cookie })
+  assert.equal(r.res.status, 409)
+
+  // Crossing off still allowed during cooldown.
+  r = await request('/api/admin/squares/2', {
+    method: 'POST',
+    cookie,
+    body: { completed: true },
+  })
+  assert.equal(r.res.status, 200)
+
+  clock = BASE_CLOCK + 6 * hour
+  r = await request('/api/admin/board', { cookie })
+  assert.equal(r.data.lock.phase, 'locked')
+  assert.equal(r.data.lock.canRequest, true)
+  assert.equal(r.data.lock.requestedAt, null)
+
+  r = await request('/api/admin/edit-window/request', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.lock.phase, 'waiting')
+  assert.equal(r.data.lock.requestedAt, clock)
+
+  r = await request('/api/admin/squares/12', {
+    method: 'POST',
+    cookie,
+    body: { completed: false },
+  })
+  assert.equal(r.res.status, 400)
+  assert.equal(r.data.error, 'free_square')
+})
+
+test('changing the PIN rotates sessions and replaces the old PIN', async () => {
+  const cookieA = await login('201205', '10.0.0.5')
+  const cookieB = await login('201205', '10.0.0.6')
+
+  let r = await request('/api/admin/pin', {
+    method: 'POST',
+    cookie: cookieA,
+    body: { currentPin: '000000', newPin: '654321' },
+  })
+  assert.equal(r.res.status, 400)
+  assert.equal(r.data.error, 'wrong_current_pin')
+
+  r = await request('/api/admin/pin', {
+    method: 'POST',
+    cookie: cookieA,
+    body: { currentPin: '201205', newPin: '12345' },
+  })
+  assert.equal(r.res.status, 400)
+  assert.equal(r.data.error, 'invalid_pin_format')
+
+  r = await request('/api/admin/pin', {
+    method: 'POST',
+    cookie: cookieA,
+    body: { currentPin: '201205', newPin: '654321' },
+  })
+  assert.equal(r.res.status, 200)
+  const newSetCookie = r.res.headers.getSetCookie?.()[0] || r.res.headers.get('set-cookie')
+  const newCookie = newSetCookie.split(';')[0]
+
+  assert.equal((await request('/api/admin/board', { cookie: cookieA })).res.status, 401)
+  assert.equal((await request('/api/admin/board', { cookie: cookieB })).res.status, 401)
+  assert.equal((await request('/api/admin/board', { cookie: newCookie })).res.status, 200)
+
+  r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '201205' },
+    ip: '10.0.0.7',
+  })
+  assert.equal(r.res.status, 401)
+
+  r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '654321' },
+    ip: '10.0.0.8',
+  })
+  assert.equal(r.res.status, 200)
+})
+
+test('login is rate limited per IP and recovers after the block', async () => {
+  const ip = '10.9.9.9'
+  for (let i = 0; i < 8; i++) {
+    const r = await request('/api/login', {
+      method: 'POST',
+      body: { pin: '000000' },
+      ip,
+    })
+    assert.equal(r.res.status, 401)
+  }
+
+  let r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '000000' },
+    ip,
+  })
+  assert.equal(r.res.status, 429)
+  assert.equal(r.data.error, 'too_many_attempts')
+  assert.ok(Number(r.res.headers.get('retry-after')) > 0)
+
+  r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '201205' },
+    ip,
+  })
+  assert.equal(r.res.status, 429)
+
+  const other = await login('201205', '10.9.9.10')
+  assert.ok(other)
+
+  clock += 16 * 60 * 1000
+  r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '201205' },
+    ip,
+  })
+  assert.equal(r.res.status, 200)
+})
+
+test('cross-origin writes are rejected and plain HTTP is redirected to HTTPS', async () => {
+  let r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '201205' },
+    ip: '10.0.0.9',
+    headers: { origin: 'https://evil.example' },
+  })
+  assert.equal(r.res.status, 403)
+  assert.equal(r.data.error, 'bad_origin')
+
+  r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '201205' },
+    ip: '10.0.0.10',
+    headers: { origin: baseUrl },
+  })
+  assert.equal(r.res.status, 200)
+
+  r = await request('/', {
+    redirect: 'manual',
+    headers: { 'x-forwarded-proto': 'http', 'x-forwarded-host': 'bingo.navaratne.uk' },
+  })
+  assert.equal(r.res.status, 308)
+  assert.equal(r.res.headers.get('location'), 'https://bingo.navaratne.uk/')
+
+  r = await request('/healthz', {
+    redirect: 'manual',
+    headers: { 'x-forwarded-proto': 'http', 'x-forwarded-host': 'bingo.navaratne.uk' },
+  })
+  assert.equal(r.res.status, 200)
+})
