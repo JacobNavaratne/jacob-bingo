@@ -117,7 +117,7 @@ test('pages and admin redirect behave', async () => {
 
   const loginPage = await request('/login')
   assert.equal(loginPage.res.status, 200)
-  assert.match(loginPage.text, /enter the pin/)
+  assert.match(loginPage.text, /owner pin/)
 
   const missing = await request('/api/nope')
   assert.equal(missing.res.status, 404)
@@ -151,9 +151,10 @@ test('admin requires auth, login works, session cookie flags are set, logout rev
   r = await request('/api/admin/board', { cookie })
   assert.equal(r.res.status, 200)
   assert.equal(r.data.squares.length, 25)
-  assert.equal(r.data.lock.phase, 'locked')
-  assert.equal(r.data.lock.canRequest, true)
-  assert.equal(r.data.lock.canEdit, false)
+  assert.equal(r.data.lock.phase, 'setup')
+  assert.equal(r.data.lock.canRequest, false)
+  assert.equal(r.data.lock.canEdit, true)
+  assert.equal(r.data.lock.setupComplete, false)
 
   r = await request('/api/logout', { method: 'POST', cookie })
   assert.equal(r.res.status, 200)
@@ -212,19 +213,27 @@ test('hidden squares still count for bingo publicly and wording never leaks', as
   assert.ok(!pub.text.includes('Ship a project that strangers actually use'))
 })
 
-test('edit window follows wait 1h, open 3h, cooldown 2h, then idle', async () => {
+test('setup allows setting resolutions, then lock in runs the wait 1h, open 3h, cooldown 2h cycle', async () => {
   const cookie = await login('201205', '10.0.0.4')
   const hour = 60 * 60 * 1000
 
+  // Fresh board: wording is editable before locking in.
   let r = await request('/api/admin/squares/0', {
     method: 'POST',
     cookie,
     body: { resolution: 'New wording' },
   })
-  assert.equal(r.res.status, 409)
-  assert.equal(r.data.error, 'edit_locked')
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.lock.phase, 'setup')
+  assert.equal(r.data.lock.canEdit, true)
 
-  // Non-wording edits still work while locked.
+  let pub = await request('/api/board')
+  assert.equal(pub.data.squares.find((square) => square.id === 0).resolution, 'New wording')
+
+  r = await request('/api/admin/edit-window/request', { method: 'POST', cookie })
+  assert.equal(r.res.status, 409)
+
+  // Non-wording edits work too.
   r = await request('/api/admin/squares/1', {
     method: 'POST',
     cookie,
@@ -233,6 +242,33 @@ test('edit window follows wait 1h, open 3h, cooldown 2h, then idle', async () =>
   assert.equal(r.res.status, 200)
   assert.equal(r.data.squares[1].completed, true)
   assert.equal(r.data.squares[1].publicVisible, false)
+
+  // Lock in resolutions: now wording is locked until a requested window.
+  r = await request('/api/admin/setup/lock', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.lock.phase, 'locked')
+  assert.equal(r.data.lock.canRequest, true)
+  assert.equal(r.data.lock.canEdit, false)
+
+  r = await request('/api/admin/setup/lock', { method: 'POST', cookie })
+  assert.equal(r.res.status, 409)
+  assert.equal(r.data.error, 'setup_already_locked')
+
+  r = await request('/api/admin/squares/0', {
+    method: 'POST',
+    cookie,
+    body: { resolution: 'Blocked wording' },
+  })
+  assert.equal(r.res.status, 409)
+  assert.equal(r.data.error, 'edit_locked')
+
+  // Non-wording edits still work while locked.
+  r = await request('/api/admin/squares/2', {
+    method: 'POST',
+    cookie,
+    body: { completed: true },
+  })
+  assert.equal(r.res.status, 200)
 
   r = await request('/api/admin/edit-window/request', { method: 'POST', cookie })
   assert.equal(r.res.status, 200)
@@ -262,15 +298,15 @@ test('edit window follows wait 1h, open 3h, cooldown 2h, then idle', async () =>
   r = await request('/api/admin/squares/0', {
     method: 'POST',
     cookie,
-    body: { resolution: 'New wording' },
+    body: { resolution: 'Final wording' },
   })
   assert.equal(r.res.status, 200)
-  assert.equal(r.data.squares.find((square) => square.id === 0).resolution, 'New wording')
+  assert.equal(r.data.squares.find((square) => square.id === 0).resolution, 'Final wording')
 
-  const pub = await request('/api/board')
+  pub = await request('/api/board')
   assert.equal(
     pub.data.squares.find((square) => square.id === 0).resolution,
-    'New wording',
+    'Final wording',
   )
 
   clock = BASE_CLOCK + 4 * hour
@@ -281,7 +317,7 @@ test('edit window follows wait 1h, open 3h, cooldown 2h, then idle', async () =>
   r = await request('/api/admin/squares/0', {
     method: 'POST',
     cookie,
-    body: { resolution: 'Blocked wording' },
+    body: { resolution: 'Blocked again' },
   })
   assert.equal(r.res.status, 409)
 
@@ -289,7 +325,7 @@ test('edit window follows wait 1h, open 3h, cooldown 2h, then idle', async () =>
   assert.equal(r.res.status, 409)
 
   // Crossing off still allowed during cooldown.
-  r = await request('/api/admin/squares/2', {
+  r = await request('/api/admin/squares/3', {
     method: 'POST',
     cookie,
     body: { completed: true },

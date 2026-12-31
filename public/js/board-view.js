@@ -1,26 +1,22 @@
-import { computeLineInfo, prefersReducedMotion, splitResolution } from './common.js'
+import { computeLineInfo, prefersReducedMotion, splitResolution } from './common.js?v=2'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
-function makeCross() {
+function makeMark() {
+  const mark = span('mark')
   const svg = document.createElementNS(SVG_NS, 'svg')
-  svg.setAttribute('class', 'cross')
-  svg.setAttribute('viewBox', '0 0 100 100')
-  svg.setAttribute('preserveAspectRatio', 'none')
+  svg.setAttribute('viewBox', '0 0 24 24')
   svg.setAttribute('aria-hidden', 'true')
   svg.setAttribute('focusable', 'false')
-  for (const [x1, y1, x2, y2] of [
-    [10, 10, 90, 90],
-    [90, 10, 10, 90],
-  ]) {
-    const line = document.createElementNS(SVG_NS, 'line')
-    line.setAttribute('x1', String(x1))
-    line.setAttribute('y1', String(y1))
-    line.setAttribute('x2', String(x2))
-    line.setAttribute('y2', String(y2))
-    svg.appendChild(line)
-  }
-  return svg
+  const tick = document.createElementNS(SVG_NS, 'path')
+  tick.setAttribute('class', 'mark-tick')
+  tick.setAttribute('d', 'M5.5 12.6l4.2 4.2 8.8-9.4')
+  const cross = document.createElementNS(SVG_NS, 'path')
+  cross.setAttribute('class', 'mark-cross')
+  cross.setAttribute('d', 'M7 7l10 10M17 7L7 17')
+  svg.append(tick, cross)
+  mark.append(svg)
+  return mark
 }
 
 function span(className, text = '') {
@@ -40,7 +36,7 @@ function makeBigTile(id, variant, delayIndex) {
   const text = span('tile-text')
   const flag = span('tile-flag', 'hidden')
   flag.hidden = true
-  button.append(emoji, text, flag, makeCross())
+  button.append(emoji, text, flag, makeMark())
   return button
 }
 
@@ -51,7 +47,7 @@ function makeMiniTile(id) {
   button.dataset.id = String(id)
   button.style.setProperty('--i', String(id))
   const glyph = span('mini-glyph')
-  button.append(glyph, makeCross())
+  button.append(glyph, makeMark())
   return button
 }
 

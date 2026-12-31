@@ -1,4 +1,4 @@
-import { api, formatDuration, safeNext } from './common.js'
+import { api, formatDuration, safeNext } from './common.js?v=2'
 
 const form = document.getElementById('pin-form')
 const input = document.getElementById('pin-input')

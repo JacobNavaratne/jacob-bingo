@@ -6,27 +6,20 @@ import {
   setServerNow,
   setupDialogBackdrop,
   toast,
-} from './common.js'
-import { createBoardView } from './board-view.js'
+} from './common.js?v=2'
+import { createBoardView } from './board-view.js?v=2'
 
 const loading = document.getElementById('loading')
 const errorPanel = document.getElementById('error-panel')
 const retryBtn = document.getElementById('retry-btn')
 
-const lockTitle = document.getElementById('lock-title')
 const lockBadge = document.getElementById('lock-badge')
-const lockDesc = document.getElementById('lock-desc')
+const lockStatus = document.getElementById('lock-status')
 const lockCountdown = document.getElementById('lock-countdown')
-const lockBar = document.getElementById('lock-bar')
-const lockBarFill = document.getElementById('lock-bar-fill')
-const lockWhen = document.getElementById('lock-when')
 const lockRequest = document.getElementById('lock-request')
 
 const publicToggle = document.getElementById('public-toggle')
-const publicDesc = document.getElementById('public-desc')
-
 const logoutBtn = document.getElementById('logout-btn')
-const logoutBtn2 = document.getElementById('logout-btn-2')
 const changePinBtn = document.getElementById('change-pin-btn')
 
 const squareDialog = document.getElementById('square-dialog')
@@ -73,46 +66,36 @@ function canEditNow() {
   return Boolean(board?.lock?.canEdit)
 }
 
-function lockBounds(lock) {
-  if (lock.phase === 'waiting') return { start: lock.requestedAt, end: lock.windowStartAt }
-  if (lock.phase === 'open') return { start: lock.windowStartAt, end: lock.windowEndAt }
-  if (lock.phase === 'cooldown') return { start: lock.windowEndAt, end: lock.cooldownEndAt }
-  return null
-}
-
 function paintLockCopy() {
   if (!board?.lock) return
   const lock = board.lock
   lockBadge.dataset.phase = lock.phase
+  lockCountdown.hidden = true
+  lockCountdown.removeAttribute('title')
 
-  if (lock.phase === 'locked') {
-    lockTitle.textContent = 'locked'
-    lockBadge.textContent = 'ready'
-    lockDesc.textContent =
-      'resolution editing is locked. start a 1-hour wait, then you get 3 hours to change the wording before it locks again for 2 hours.'
-    lockCountdown.hidden = true
-    lockBar.hidden = true
-    lockWhen.textContent = 'all times europe/london'
+  if (lock.phase === 'setup') {
+    lockBadge.textContent = 'setup'
+    lockStatus.textContent = 'set your resolutions, then lock them in'
     lockRequest.hidden = false
     lockRequest.disabled = false
-    lockRequest.textContent = 'start 1-hour wait'
+    lockRequest.textContent = 'lock in resolutions'
+  } else if (lock.phase === 'locked') {
+    lockBadge.textContent = 'locked'
+    lockStatus.textContent = 'wording locked'
+    lockRequest.hidden = false
+    lockRequest.disabled = false
+    lockRequest.textContent = 'wait 1 hour to edit'
   } else if (lock.phase === 'waiting') {
-    lockTitle.textContent = 'waiting'
-    lockBadge.textContent = '1-hour wait'
-    lockDesc.textContent =
-      'the edit window is opening automatically. you can change resolution wording as soon as the countdown reaches zero.'
+    lockBadge.textContent = 'waiting'
+    lockStatus.textContent = 'editing opens in'
     lockRequest.hidden = true
   } else if (lock.phase === 'open') {
-    lockTitle.textContent = 'editing open'
     lockBadge.textContent = 'open'
-    lockDesc.textContent =
-      'resolution wording is unlocked. use the window before it closes, then it locks for 2 hours.'
+    lockStatus.textContent = 'editing closes in'
     lockRequest.hidden = true
   } else if (lock.phase === 'cooldown') {
-    lockTitle.textContent = 'locked'
-    lockBadge.textContent = '2-hour cooldown'
-    lockDesc.textContent =
-      'the edit window has closed. after this cooldown you can start another 1-hour wait.'
+    lockBadge.textContent = 'locked'
+    lockStatus.textContent = 'cooldown ends in'
     lockRequest.hidden = true
   }
 }
@@ -120,27 +103,18 @@ function paintLockCopy() {
 function tickLock() {
   const lock = board?.lock
   if (!lock) return
-  if (lock.phase === 'locked') return
+  if (lock.phase === 'setup' || lock.phase === 'locked') return
 
   const remaining = Math.max(0, (lock.nextChangeAt || 0) - serverNow())
   lockCountdown.hidden = false
   lockCountdown.textContent = formatDuration(remaining)
-  lockBar.hidden = false
-
-  const bounds = lockBounds(lock)
-  let fraction = 0
-  if (bounds && bounds.end > bounds.start) {
-    const elapsed = Math.max(0, Math.min(bounds.end - bounds.start, serverNow() - bounds.start))
-    fraction = elapsed / (bounds.end - bounds.start)
-  }
-  lockBarFill.style.width = `${Math.round(fraction * 1000) / 10}%`
 
   if (lock.phase === 'waiting') {
-    lockWhen.textContent = `opens ${formatUK(lock.windowStartAt)} · closes ${formatUK(lock.windowEndAt)} · uk time`
+    lockCountdown.title = `opens ${formatUK(lock.windowStartAt)}, closes ${formatUK(lock.windowEndAt)} uk time`
   } else if (lock.phase === 'open') {
-    lockWhen.textContent = `closes ${formatUK(lock.windowEndAt)} · uk time`
+    lockCountdown.title = `closes ${formatUK(lock.windowEndAt)} uk time`
   } else if (lock.phase === 'cooldown') {
-    lockWhen.textContent = `next wait available ${formatUK(lock.cooldownEndAt)} · uk time`
+    lockCountdown.title = `next wait available ${formatUK(lock.cooldownEndAt)} uk time`
   }
 
   if (remaining <= 0 && !boundaryRefreshPending) {
@@ -160,7 +134,7 @@ function applyLockToDialog() {
     squarePublic.disabled = true
     squareDone.disabled = true
     squareSave.disabled = true
-    squareLockNote.textContent = 'the centre square is always an empty, crossed-off free space.'
+    squareLockNote.textContent = 'centre square'
     squareLockNote.classList.add('is-locked')
     return
   }
@@ -171,13 +145,11 @@ function applyLockToDialog() {
 
   if (canEditNow()) {
     squareText.disabled = false
-    squareLockNote.textContent =
-      'editing window is open. resolution wording can be changed right now.'
+    squareLockNote.textContent = 'editing open'
     squareLockNote.classList.remove('is-locked')
   } else {
     squareText.disabled = true
-    squareLockNote.textContent =
-      'wording is locked. you can still change public visibility and whether it is crossed off.'
+    squareLockNote.textContent = 'wording locked'
     squareLockNote.classList.add('is-locked')
   }
 }
@@ -189,9 +161,6 @@ function applyBoard(next) {
   loading.hidden = true
   errorPanel.hidden = true
   publicToggle.checked = next.publicEnabled
-  publicDesc.textContent = next.publicEnabled
-    ? 'the public page is live and showing the grid.'
-    : 'the public page is hidden right now. only you can see the board.'
   view.update(next)
   paintLockCopy()
   tickLock()
@@ -199,11 +168,11 @@ function applyBoard(next) {
 
   if (previousPhase && previousPhase !== next.lock.phase) {
     if (previousPhase === 'waiting' && next.lock.phase === 'open') {
-      toast('editing is open for the next 3 hours.', 'success')
+      toast('editing open for 3 hours.', 'success')
     } else if (previousPhase === 'open' && next.lock.phase === 'cooldown') {
-      toast('editing is locked for a 2-hour cooldown.')
+      toast('editing locked for 2 hours.')
     } else if (previousPhase === 'cooldown' && next.lock.phase === 'locked') {
-      toast('cooldown over. you can start another 1-hour wait.')
+      toast('cooldown over.')
     }
   }
 }
@@ -226,9 +195,7 @@ async function refresh() {
 
 function openSquareDialog(square) {
   editingId = square.id
-  squareKicker.textContent = square.isFree
-    ? 'centre square'
-    : `row ${square.row + 1} · column ${square.col + 1}`
+  squareKicker.textContent = `row ${square.row + 1} · column ${square.col + 1}`
   squareTitle.textContent = square.isFree ? 'free space' : `square ${square.id + 1}`
   squareText.value = square.resolution || ''
   squarePublic.checked = square.publicVisible !== false
@@ -280,7 +247,7 @@ squareForm.addEventListener('submit', async (event) => {
     })
     applyBoard(next)
     squareDialog.close()
-    toast('square saved.', 'success')
+    toast('saved.', 'success')
   } catch (error) {
     if (handleUnauthorized(error)) return
     if (error.status === 409 && error.code === 'edit_locked' && error.data?.lock) {
@@ -288,14 +255,13 @@ squareForm.addEventListener('submit', async (event) => {
       paintLockCopy()
       tickLock()
       applyLockToDialog()
-      squareError.textContent =
-        'the edit window is closed, so the wording was not saved. visibility and crossed-off changes were not applied either.'
+      squareError.textContent = 'wording is locked'
     } else if (error.code === 'empty_resolution') {
       squareError.textContent = 'write a resolution first.'
     } else if (error.code === 'resolution_too_long') {
-      squareError.textContent = 'that resolution is a bit too long.'
+      squareError.textContent = 'too long.'
     } else {
-      squareError.textContent = 'could not save that square. try again.'
+      squareError.textContent = 'could not save.'
     }
   } finally {
     if (squareDialog.open) applyLockToDialog()
@@ -304,11 +270,25 @@ squareForm.addEventListener('submit', async (event) => {
 
 if (lockRequest) {
   lockRequest.addEventListener('click', async () => {
+    if (!board) return
+    const phase = board.lock.phase
+    if (phase === 'setup') {
+      const ok = window.confirm(
+        'Lock in your resolutions? Changing them after this needs a 1-hour wait.',
+      )
+      if (!ok) return
+    } else if (phase !== 'locked') {
+      return
+    }
+
     lockRequest.disabled = true
     try {
-      const next = await api('/api/admin/edit-window/request', { method: 'POST' })
+      const next = await api(
+        phase === 'setup' ? '/api/admin/setup/lock' : '/api/admin/edit-window/request',
+        { method: 'POST' },
+      )
       applyBoard(next)
-      toast('1-hour wait started. editing opens automatically.', 'success')
+      toast(phase === 'setup' ? 'resolutions locked in.' : '1-hour wait started.', 'success')
     } catch (error) {
       if (handleUnauthorized(error)) return
       if (error.data?.lock) {
@@ -317,7 +297,7 @@ if (lockRequest) {
         tickLock()
         applyLockToDialog()
       }
-      toast('that wait is not available right now.', 'error')
+      toast('not available right now.', 'error')
     } finally {
       if (!lockRequest.hidden) lockRequest.disabled = false
     }
@@ -333,7 +313,7 @@ publicToggle.addEventListener('change', async () => {
       body: { publicEnabled: value },
     })
     applyBoard(next)
-    toast(value ? 'public board is on.' : 'public board is hidden.', 'success')
+    toast(value ? 'public board on.' : 'public board off.', 'success')
   } catch (error) {
     if (handleUnauthorized(error)) return
     publicToggle.checked = !value
@@ -343,17 +323,14 @@ publicToggle.addEventListener('change', async () => {
   }
 })
 
-async function logout() {
+logoutBtn?.addEventListener('click', async () => {
   try {
     await api('/api/logout', { method: 'POST' })
   } catch {
     // clearing the cookie is best effort
   }
   window.location.assign('/')
-}
-
-logoutBtn?.addEventListener('click', logout)
-logoutBtn2?.addEventListener('click', logout)
+})
 
 changePinBtn.addEventListener('click', () => {
   pinForm.reset()
@@ -384,7 +361,7 @@ pinForm.addEventListener('submit', async (event) => {
     return
   }
   if (newPin !== confirmPin) {
-    pinError.textContent = 'the new pins do not match.'
+    pinError.textContent = 'new pins do not match.'
     return
   }
 
@@ -395,7 +372,7 @@ pinForm.addEventListener('submit', async (event) => {
       body: { currentPin, newPin },
     })
     pinDialog.close()
-    toast('pin updated. every other session was signed out.', 'success')
+    toast('pin updated.', 'success')
   } catch (error) {
     if (handleUnauthorized(error)) return
     if (error.code === 'wrong_current_pin') {

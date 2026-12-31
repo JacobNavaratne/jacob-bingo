@@ -5,89 +5,55 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#282828" />
     <meta name="robots" content="noindex" />
-    <title>owner · jacob bingo</title>
+    <title>jacob bingo · owner</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/css/style.css?v=1" />
+    <link rel="stylesheet" href="/css/style.css?v=2" />
   </head>
   <body>
     <div class="owner-shell">
       <header class="site-head">
         <a class="brand" href="/admin">jacob <span>bingo</span></a>
         <div class="head-meta">
-          <span>owner</span>
-          <span class="head-dot">·</span>
-          <a href="/">view public board</a>
+          <a href="/">view board</a>
           <span class="head-dot">·</span>
           <button type="button" id="logout-btn">log out</button>
         </div>
       </header>
 
       <main>
-        <div class="owner-bar">
-          <div>
-            <p class="kicker">owner dashboard</p>
-            <h2>your 2027 board</h2>
-          </div>
-          <div class="line-counter-wrap">
-            <div id="line-counter" class="line-counter" hidden>
-              <span class="line-counter-label">bingo</span>
-              <span class="line-counter-count">
-                <strong id="line-count">0</strong>
-                <span id="line-word">lines</span>
-              </span>
-            </div>
+        <div class="line-counter-wrap">
+          <div id="line-counter" class="line-counter" hidden>
+            <span class="line-counter-label">bingo</span>
+            <span class="line-counter-count">
+              <strong id="line-count">0</strong>
+              <span id="line-word">lines</span>
+            </span>
           </div>
         </div>
 
-        <section class="control-grid" aria-label="Board controls">
-          <article class="panel lock-panel">
-            <p class="panel-kicker">resolution editing</p>
-            <div class="lock-head">
-              <h2 id="lock-title">locked</h2>
-              <span id="lock-badge" class="phase-pill" data-phase="locked">locked</span>
-            </div>
-            <p id="lock-desc"></p>
-            <p id="lock-countdown" class="countdown" hidden></p>
-            <div id="lock-bar" class="lock-bar" hidden><span id="lock-bar-fill"></span></div>
-            <p id="lock-when" class="lock-when"></p>
-            <div class="panel-actions">
-              <button type="button" id="lock-request" class="btn btn-primary">start 1-hour wait</button>
-            </div>
-          </article>
-
-          <article class="panel public-panel">
-            <p class="panel-kicker">public board</p>
-            <div class="switch-row">
-              <div>
-                <h2>visible to everyone</h2>
-                <p id="public-desc">the public page shows the grid and which squares are crossed off.</p>
-              </div>
-              <label class="switch">
+        <section class="toolbar" aria-label="Board controls">
+          <div class="toolbar-status">
+            <span id="lock-badge" class="phase-pill" data-phase="setup">setup</span>
+            <span id="lock-status" class="toolbar-text"></span>
+            <span id="lock-countdown" class="toolbar-countdown" hidden></span>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" id="lock-request" class="btn btn-primary">lock in resolutions</button>
+            <label class="toolbar-switch">
+              <span>public</span>
+              <span class="switch switch--small">
                 <input type="checkbox" id="public-toggle" aria-label="Public board visible" />
                 <span class="switch-track"></span>
-              </label>
-            </div>
-            <p class="panel-note">
-              hidden squares stay crossed off on the public page, but their wording is never sent to it.
-            </p>
-          </article>
-
-          <article class="panel account-panel">
-            <p class="panel-kicker">access</p>
-            <h2>owner pin</h2>
-            <p>change the six-digit pin used to sign in. changing it signs out every other session.</p>
-            <div class="panel-actions">
-              <button type="button" id="change-pin-btn" class="btn">change pin</button>
-              <button type="button" id="logout-btn-2" class="btn btn-ghost">log out</button>
-            </div>
-          </article>
+              </span>
+            </label>
+            <button type="button" id="change-pin-btn" class="btn btn-ghost">change pin</button>
+          </div>
         </section>
 
         <section class="board-wrap" aria-label="Owner bingo board">
           <div id="loading" class="loading">
             <span class="loading-dots"><i></i><i></i><i></i></span>
-            <span>loading the board</span>
           </div>
 
           <div id="error-panel" class="error-panel" hidden>
@@ -96,13 +62,6 @@
           </div>
 
           <div id="board-region" hidden>
-            <div class="board-head">
-              <div>
-                <p class="panel-kicker">the board</p>
-                <h2>tap a square to edit it</h2>
-              </div>
-              <p class="board-legend">cross off · hide from public · edit wording in an open window</p>
-            </div>
             <div id="desktop-grid" class="grid" aria-label="Bingo grid"></div>
 
             <div class="mobile-board">
@@ -125,11 +84,6 @@
           </div>
         </section>
       </main>
-
-      <footer class="foot">
-        <p>jacob bingo · owner</p>
-        <p><a href="/">public board</a></p>
-      </footer>
     </div>
 
     <dialog id="square-dialog" class="modal" aria-labelledby="square-title">
@@ -137,7 +91,7 @@
         <div class="modal-head">
           <div>
             <p class="panel-kicker" id="square-kicker">square</p>
-            <h2 id="square-title">edit square</h2>
+            <h2 id="square-title">square</h2>
           </div>
           <button type="button" class="modal-close" data-close="square-dialog" aria-label="Close">×</button>
         </div>
@@ -149,10 +103,7 @@
           </div>
 
           <div class="check-row">
-            <div>
-              <p class="check-title">show on public board</p>
-              <p class="check-sub">off = hidden wording, still shows crossed off if done</p>
-            </div>
+            <p class="check-title">public</p>
             <label class="switch">
               <input type="checkbox" id="square-public" aria-label="Show on public board" />
               <span class="switch-track"></span>
@@ -160,10 +111,7 @@
           </div>
 
           <div class="check-row">
-            <div>
-              <p class="check-title">crossed off</p>
-              <p class="check-sub">done for 2027</p>
-            </div>
+            <p class="check-title">crossed off</p>
             <label class="switch">
               <input type="checkbox" id="square-done" aria-label="Crossed off" />
               <span class="switch-track"></span>
@@ -173,7 +121,7 @@
           <p class="form-error" id="square-error" role="alert"></p>
           <div class="modal-actions">
             <button type="button" class="btn btn-ghost" data-close="square-dialog">cancel</button>
-            <button type="submit" class="btn btn-primary" id="square-save">save changes</button>
+            <button type="submit" class="btn btn-primary" id="square-save">save</button>
           </div>
         </div>
       </form>
@@ -184,7 +132,7 @@
         <div class="modal-head">
           <div>
             <p class="panel-kicker">access</p>
-            <h2 id="pin-title">change owner pin</h2>
+            <h2 id="pin-title">change pin</h2>
           </div>
           <button type="button" class="modal-close" data-close="pin-dialog" aria-label="Close">×</button>
         </div>
@@ -205,12 +153,12 @@
           <p class="form-error" id="pin-error" role="alert"></p>
           <div class="modal-actions">
             <button type="button" class="btn btn-ghost" data-close="pin-dialog">cancel</button>
-            <button type="submit" class="btn btn-primary" id="pin-save">save new pin</button>
+            <button type="submit" class="btn btn-primary" id="pin-save">save pin</button>
           </div>
         </div>
       </form>
     </dialog>
 
-    <script type="module" src="/js/admin.js?v=1"></script>
+    <script type="module" src="/js/admin.js?v=2"></script>
   </body>
 </html>

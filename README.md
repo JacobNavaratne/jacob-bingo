@@ -8,9 +8,9 @@ Jacob's 2027 new year's bingo board. A 5×5 grid of resolutions, with a private 
 
 ## Resolution editing lock
 
-Editing the wording of resolutions goes through a cooling-off cycle, persisted in Postgres and enforced server-side:
+A fresh board starts in **setup** so you can write all your resolutions first. Press **lock in resolutions** when you are done. After that, editing the wording goes through a cooling-off cycle, persisted in Postgres and enforced server-side:
 
-1. Locked: press **start 1-hour wait**.
+1. Locked: press **wait 1 hour to edit**.
 2. Wait 1 hour.
 3. Editing opens automatically for 3 hours.
 4. Locks again for a 2-hour cooldown.

@@ -2,12 +2,35 @@ import { COOLDOWN_MS, EDIT_WINDOW_MS, REQUEST_WAIT_MS } from './config.js'
 
 /**
  * Resolution editing cycle:
+ *   setup (editable until locked in)
  *   locked (ready) --request--> waiting 1h --> open 3h --> cooldown 2h --> locked (ready)
  *
- * `cycle` is `{ requestedAt: number | null }` (epoch ms, UTC). Everything is derived
- * from the server clock so time zones and device clock skew cannot break it.
+ * `cycle` is `{ setupComplete: boolean, requestedAt: number | null }` (epoch ms, UTC).
+ * Everything is derived from the server clock so time zones and device clock skew cannot break it.
  */
 export function computeLock(cycle, now) {
+  const durations = {
+    waitMs: REQUEST_WAIT_MS,
+    editMs: EDIT_WINDOW_MS,
+    cooldownMs: COOLDOWN_MS,
+  }
+
+  if (cycle && cycle.setupComplete === false) {
+    return {
+      phase: 'setup',
+      setupComplete: false,
+      canRequest: false,
+      canEdit: true,
+      requestedAt: null,
+      windowStartAt: null,
+      windowEndAt: null,
+      cooldownEndAt: null,
+      nextChangeAt: null,
+      remainingMs: 0,
+      durations,
+    }
+  }
+
   const requestedAt =
     cycle && Number.isFinite(Number(cycle.requestedAt)) && cycle.requestedAt !== null
       ? Number(cycle.requestedAt)
@@ -16,6 +39,7 @@ export function computeLock(cycle, now) {
   if (requestedAt === null) {
     return {
       phase: 'locked',
+      setupComplete: true,
       canRequest: true,
       canEdit: false,
       requestedAt: null,
@@ -24,11 +48,7 @@ export function computeLock(cycle, now) {
       cooldownEndAt: null,
       nextChangeAt: null,
       remainingMs: 0,
-      durations: {
-        waitMs: REQUEST_WAIT_MS,
-        editMs: EDIT_WINDOW_MS,
-        cooldownMs: COOLDOWN_MS,
-      },
+      durations,
     }
   }
 
@@ -36,15 +56,12 @@ export function computeLock(cycle, now) {
   const windowEndAt = windowStartAt + EDIT_WINDOW_MS
   const cooldownEndAt = windowEndAt + COOLDOWN_MS
   const base = {
+    setupComplete: true,
     requestedAt,
     windowStartAt,
     windowEndAt,
     cooldownEndAt,
-    durations: {
-      waitMs: REQUEST_WAIT_MS,
-      editMs: EDIT_WINDOW_MS,
-      cooldownMs: COOLDOWN_MS,
-    },
+    durations,
   }
 
   if (now < windowStartAt) {

@@ -5,6 +5,15 @@ import { computeLock } from '../server/lock.js'
 
 const T0 = Date.UTC(2027, 0, 1, 12, 0, 0)
 
+test('fresh setup can edit immediately and cannot request a wait', () => {
+  const lock = computeLock({ setupComplete: false, requestedAt: null }, T0)
+  assert.equal(lock.phase, 'setup')
+  assert.equal(lock.setupComplete, false)
+  assert.equal(lock.canEdit, true)
+  assert.equal(lock.canRequest, false)
+  assert.equal(lock.nextChangeAt, null)
+})
+
 test('idle lock can request and cannot edit', () => {
   const lock = computeLock({ requestedAt: null }, T0)
   assert.equal(lock.phase, 'locked')

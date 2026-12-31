@@ -1,5 +1,5 @@
-import { api, setServerNow, setupDialogBackdrop, splitResolution } from './common.js'
-import { createBoardView } from './board-view.js'
+import { api, setServerNow, setupDialogBackdrop, splitResolution } from './common.js?v=2'
+import { createBoardView } from './board-view.js?v=2'
 
 const detailDialog = document.getElementById('tile-dialog')
 const detailEmoji = document.getElementById('detail-emoji')

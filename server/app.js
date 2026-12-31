@@ -135,9 +135,14 @@ export function createApp({ pool, now = () => Date.now() }) {
     express.static(PUBLIC_DIR, {
       index: false,
       dotfiles: 'ignore',
-      maxAge: production ? '1h' : 0,
-      setHeaders(res) {
-        if (production) res.setHeader('Cache-Control', 'public, max-age=3600')
+      etag: true,
+      maxAge: 0,
+      setHeaders(res, filePath) {
+        if (/\.(woff2|svg)$/.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=86400')
+        } else {
+          res.setHeader('Cache-Control', 'no-cache')
+        }
       },
     }),
   )
@@ -377,6 +382,17 @@ export function createApp({ pool, now = () => Date.now() }) {
     res.json(await buildAdminBoard(now()))
   })
 
+  app.post('/api/admin/setup/lock', requireAuth, async (req, res) => {
+    const t = now()
+    const settings = await getSettings(pool)
+    const lock = computeLock(settings.editCycle, t)
+    if (lock.phase !== 'setup') {
+      return res.status(409).json({ error: 'setup_already_locked', lock })
+    }
+    await setSetting(pool, 'edit_cycle', { setupComplete: true, requestedAt: null })
+    res.json(await buildAdminBoard(t))
+  })
+
   app.post('/api/admin/edit-window/request', requireAuth, async (req, res) => {
     const t = now()
     const settings = await getSettings(pool)
@@ -384,7 +400,7 @@ export function createApp({ pool, now = () => Date.now() }) {
     if (!lock.canRequest) {
       return res.status(409).json({ error: 'wait_not_available', lock })
     }
-    await setSetting(pool, 'edit_cycle', { requestedAt: t })
+    await setSetting(pool, 'edit_cycle', { setupComplete: true, requestedAt: t })
     res.json(await buildAdminBoard(t))
   })
 

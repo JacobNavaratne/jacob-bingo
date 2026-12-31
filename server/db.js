@@ -102,9 +102,20 @@ export async function migrate(pool) {
        ON CONFLICT (key) DO NOTHING`,
     )
     await client.query(
-      `INSERT INTO settings (key, value) VALUES ('edit_cycle', '{"requestedAt":null}'::jsonb)
+      `INSERT INTO settings (key, value) VALUES ('edit_cycle', '{"setupComplete":false,"requestedAt":null}'::jsonb)
        ON CONFLICT (key) DO NOTHING`,
     )
+
+    // Existing boards from before setup mode: let the owner set resolutions once before locking.
+    await client.query(`
+      UPDATE settings
+      SET value = value || jsonb_build_object(
+            'setupComplete',
+            (value->'requestedAt' IS NOT NULL AND value->'requestedAt' <> 'null'::jsonb)
+          ),
+          updated_at = NOW()
+      WHERE key = 'edit_cycle' AND NOT (value ? 'setupComplete')
+    `)
 
     await client.query('COMMIT')
   } catch (error) {
@@ -125,7 +136,7 @@ export async function getSettings(pool) {
   return {
     pin: map.pin || null,
     publicEnabled: map.public_enabled === true,
-    editCycle: map.edit_cycle || { requestedAt: null },
+    editCycle: map.edit_cycle || { setupComplete: false, requestedAt: null },
   }
 }
 
