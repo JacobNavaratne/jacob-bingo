@@ -105,6 +105,10 @@ export async function migrate(pool) {
       `INSERT INTO settings (key, value) VALUES ('edit_cycle', '{"setupComplete":false,"requestedAt":null}'::jsonb)
        ON CONFLICT (key) DO NOTHING`,
     )
+    await client.query(
+      `INSERT INTO settings (key, value) VALUES ('slack_webhook_url', '""'::jsonb)
+       ON CONFLICT (key) DO NOTHING`,
+    )
 
     // Existing boards from before setup mode: let the owner set resolutions once before locking.
     await client.query(`
@@ -137,6 +141,8 @@ export async function getSettings(pool) {
     pin: map.pin || null,
     publicEnabled: map.public_enabled === true,
     editCycle: map.edit_cycle || { setupComplete: false, requestedAt: null },
+    slackWebhookUrl:
+      typeof map.slack_webhook_url === 'string' ? map.slack_webhook_url : '',
   }
 }
 

@@ -10,11 +10,12 @@
     <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="bingo" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <link rel="preload" href="/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/css/style.css?v=2" />
+    <link rel="stylesheet" href="/css/style.css?v=3" />
   </head>
   <body>
     <div class="owner-shell">
@@ -53,6 +54,7 @@
                 <span class="switch-track"></span>
               </span>
             </label>
+            <button type="button" id="slack-btn" class="btn btn-ghost" title="Slack tracking off">slack</button>
             <button type="button" id="change-pin-btn" class="btn btn-ghost">change pin</button>
           </div>
         </section>
@@ -133,6 +135,40 @@
       </form>
     </dialog>
 
+    <dialog id="slack-dialog" class="modal" aria-labelledby="slack-title">
+      <form id="slack-form" novalidate>
+        <div class="modal-head">
+          <div>
+            <p class="panel-kicker">tracking</p>
+            <h2 id="slack-title">slack webhook</h2>
+          </div>
+          <button type="button" class="modal-close" data-close="slack-dialog" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label for="slack-url">incoming webhook url</label>
+            <input
+              id="slack-url"
+              type="url"
+              placeholder="https://hooks.slack.com/services/..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p class="field-note">
+              posts when the site is opened, someone signs in, resolutions change and more. leave
+              empty to turn off.
+            </p>
+          </div>
+          <p class="form-error" id="slack-error" role="alert"></p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" id="slack-test">send test</button>
+            <button type="button" class="btn btn-ghost" data-close="slack-dialog">cancel</button>
+            <button type="submit" class="btn btn-primary" id="slack-save">save</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="pin-dialog" class="modal" aria-labelledby="pin-title">
       <form id="pin-form" novalidate>
         <div class="modal-head">
@@ -165,6 +201,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/js/admin.js?v=2"></script>
+    <script type="module" src="/js/admin.js?v=3"></script>
   </body>
 </html>

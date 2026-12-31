@@ -18,6 +18,10 @@ A fresh board starts in **setup** so you can write all your resolutions first. P
 
 Crossing squares off, changing public visibility, and changing the PIN are always available once signed in. Times are stored in UTC, computed on the server, and shown in `Europe/London` time.
 
+## Slack tracking
+
+In `/admin`, press **slack** and paste a Slack incoming webhook URL (`https://hooks.slack.com/services/...`). The server posts events to it for site opens (real browsers only, deduped per visitor for a minute), owner sign in/out, failed logins, resolution changes, squares crossed off, first bingo lines, public visibility changes, setup lock-in, edit wait starts and PIN changes. Leave the field empty to turn tracking off. The webhook URL is stored in Postgres and only returned on the authenticated admin endpoint.
+
 ## Stack
 
 - Node 22 + Express 5 + PostgreSQL (`pg`)

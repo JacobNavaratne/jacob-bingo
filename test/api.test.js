@@ -13,6 +13,10 @@ let pool
 let server
 let baseUrl
 let clock
+let events
+let testSends
+let testShouldFail
+let fakeNotifier
 
 function makeRequest() {
   return async function request(path, options = {}) {
@@ -62,7 +66,19 @@ beforeEach(async () => {
   await resetDatabase(pool)
   await migrate(pool)
   clock = BASE_CLOCK
-  const app = createApp({ pool, now: () => clock })
+  events = []
+  testSends = []
+  testShouldFail = false
+  fakeNotifier = {
+    notify(event) {
+      events.push(event)
+    },
+    async sendTest(url, text) {
+      if (testShouldFail) throw new Error('fake webhook failure')
+      testSends.push({ url, text })
+    },
+  }
+  const app = createApp({ pool, now: () => clock, notifier: fakeNotifier })
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve)
   })
@@ -106,12 +122,18 @@ test('public board is seeded, has 25 squares with an empty crossed-off centre, a
 })
 
 test('pages and admin redirect behave', async () => {
-  const home = await request('/')
+  const home = await request('/', { headers: { 'user-agent': 'Mozilla/5.0' } })
   assert.equal(home.res.status, 200)
   assert.match(home.text, /jacob bingo/)
   assert.match(home.text, /apple-touch-icon/)
   assert.match(home.text, /site\.webmanifest/)
   assert.equal(home.res.headers.get('cache-control'), 'no-cache')
+  assert.ok(events.some((event) => event.text.includes('opened jacob bingo')))
+
+  events.length = 0
+  const botHome = await request('/', { headers: { 'user-agent': 'Slackbot-LinkExpanding 1.0' } })
+  assert.equal(botHome.res.status, 200)
+  assert.equal(events.length, 0)
 
   const touchIcon = await request('/apple-touch-icon.png')
   assert.equal(touchIcon.res.status, 200)
@@ -480,4 +502,175 @@ test('cross-origin writes are rejected and plain HTTP is redirected to HTTPS', a
     headers: { 'x-forwarded-proto': 'http', 'x-forwarded-host': 'bingo.navaratne.uk' },
   })
   assert.equal(r.res.status, 200)
+})
+
+test('slack webhook setting is admin-only and tracking events fire', async () => {
+  events.length = 0
+  await request('/', { headers: { 'user-agent': 'Mozilla/5.0' } })
+  assert.ok(events.some((event) => event.text.includes('opened jacob bingo')))
+
+  events.length = 0
+  await request('/', { headers: { 'user-agent': 'Slackbot-LinkExpanding 1.0' } })
+  assert.equal(events.length, 0)
+
+  events.length = 0
+  const cookie = await login('201205', '10.0.0.11')
+  assert.ok(events.some((event) => event.text.includes('owner signed in')))
+
+  events.length = 0
+  let r = await request('/api/login', {
+    method: 'POST',
+    body: { pin: '000000' },
+    ip: '10.0.0.12',
+  })
+  assert.equal(r.res.status, 401)
+  assert.ok(events.some((event) => event.text.includes('failed owner login attempt')))
+
+  let admin = await request('/api/admin/board', { cookie })
+  assert.equal(admin.data.slackWebhookUrl, '')
+  let pub = await request('/api/board')
+  assert.ok(!('slackWebhookUrl' in pub.data))
+  assert.ok(!pub.text.includes('hooks.slack.com'))
+
+  r = await request('/api/admin/slack', {
+    method: 'POST',
+    cookie,
+    body: { webhookUrl: ['http:', '', 'hooks.slack.com', 'services', 'T1', 'B2', 'abc'].join('/') },
+  })
+  assert.equal(r.res.status, 400)
+  assert.equal(r.data.error, 'invalid_webhook_url')
+
+  r = await request('/api/admin/slack', {
+    method: 'POST',
+    cookie,
+    body: {
+      webhookUrl: ['https:', '', 'hooks.slack.com.evil.example', 'services', 'T1', 'B2', 'abc'].join('/'),
+    },
+  })
+  assert.equal(r.res.status, 400)
+  assert.equal(r.data.error, 'invalid_webhook_url')
+
+  const hook = ['https:', '', 'hooks.slack.com', 'services', 'T12345678', 'B12345678', 'abcdefghijklmnopqrstuvwx'].join('/')
+  r = await request('/api/admin/slack', {
+    method: 'POST',
+    cookie,
+    body: { webhookUrl: hook },
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.slackWebhookUrl, hook)
+
+  pub = await request('/api/board')
+  assert.ok(!pub.text.includes('hooks.slack.com'))
+  assert.ok(!('slackWebhookUrl' in pub.data))
+
+  r = await request('/api/admin/slack/test', {
+    method: 'POST',
+    cookie,
+    body: { webhookUrl: hook },
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(testSends.length, 1)
+  assert.equal(testSends[0].url, hook)
+
+  r = await request('/api/admin/slack/test', {
+    method: 'POST',
+    cookie,
+    body: {},
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(testSends.length, 2)
+
+  testShouldFail = true
+  r = await request('/api/admin/slack/test', {
+    method: 'POST',
+    cookie,
+    body: { webhookUrl: hook },
+  })
+  assert.equal(r.res.status, 502)
+  assert.equal(r.data.error, 'webhook_failed')
+  testShouldFail = false
+
+  events.length = 0
+  r = await request('/api/admin/squares/0', {
+    method: 'POST',
+    cookie,
+    body: { resolution: 'Updated goal' },
+  })
+  assert.equal(r.res.status, 200)
+  assert.ok(
+    events.some(
+      (event) => event.text.includes('resolution updated') && event.text.includes('Updated goal'),
+    ),
+  )
+
+  events.length = 0
+  for (let id = 0; id <= 4; id++) {
+    r = await request(`/api/admin/squares/${id}`, {
+      method: 'POST',
+      cookie,
+      body: { completed: true },
+    })
+    assert.equal(r.res.status, 200)
+  }
+  assert.ok(events.some((event) => event.text.includes('crossed off')))
+  assert.ok(events.some((event) => event.text.includes('first bingo line!')))
+
+  events.length = 0
+  r = await request('/api/admin/squares/5', {
+    method: 'POST',
+    cookie,
+    body: { publicVisible: false },
+  })
+  assert.equal(r.res.status, 200)
+  assert.ok(events.some((event) => event.text.includes('hidden from public')))
+
+  events.length = 0
+  r = await request('/api/admin/board-public', {
+    method: 'POST',
+    cookie,
+    body: { publicEnabled: false },
+  })
+  assert.equal(r.res.status, 200)
+  assert.ok(events.some((event) => event.text.includes('public board turned off')))
+  r = await request('/api/admin/board-public', {
+    method: 'POST',
+    cookie,
+    body: { publicEnabled: true },
+  })
+  assert.equal(r.res.status, 200)
+  assert.ok(events.some((event) => event.text.includes('public board turned on')))
+
+  events.length = 0
+  r = await request('/api/admin/setup/lock', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  assert.ok(events.some((event) => event.text.includes('resolutions locked in')))
+
+  events.length = 0
+  r = await request('/api/admin/edit-window/request', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  assert.ok(events.some((event) => event.text.includes('1-hour edit wait started')))
+
+  events.length = 0
+  r = await request('/api/logout', { method: 'POST', cookie })
+  assert.equal(r.res.status, 200)
+  assert.ok(events.some((event) => event.text.includes('owner signed out')))
+
+  const cookie2 = await login('201205', '10.0.0.13')
+  events.length = 0
+  r = await request('/api/admin/pin', {
+    method: 'POST',
+    cookie: cookie2,
+    body: { currentPin: '201205', newPin: '654321' },
+  })
+  assert.equal(r.res.status, 200)
+  assert.ok(events.some((event) => event.text.includes('owner PIN changed')))
+
+  const cookie3 = await login('654321', '10.0.0.14')
+  r = await request('/api/admin/slack', {
+    method: 'POST',
+    cookie: cookie3,
+    body: { webhookUrl: '' },
+  })
+  assert.equal(r.res.status, 200)
+  assert.equal(r.data.slackWebhookUrl, '')
 })

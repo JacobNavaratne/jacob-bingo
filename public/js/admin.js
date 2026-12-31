@@ -21,6 +21,14 @@ const lockRequest = document.getElementById('lock-request')
 const publicToggle = document.getElementById('public-toggle')
 const logoutBtn = document.getElementById('logout-btn')
 const changePinBtn = document.getElementById('change-pin-btn')
+const slackBtn = document.getElementById('slack-btn')
+
+const slackDialog = document.getElementById('slack-dialog')
+const slackForm = document.getElementById('slack-form')
+const slackUrl = document.getElementById('slack-url')
+const slackError = document.getElementById('slack-error')
+const slackTest = document.getElementById('slack-test')
+const slackSave = document.getElementById('slack-save')
 
 const squareDialog = document.getElementById('square-dialog')
 const squareForm = document.getElementById('square-form')
@@ -47,6 +55,7 @@ let boundaryRefreshPending = false
 
 setupDialogBackdrop(squareDialog)
 setupDialogBackdrop(pinDialog)
+setupDialogBackdrop(slackDialog)
 
 document.querySelectorAll('[data-close]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -161,6 +170,9 @@ function applyBoard(next) {
   loading.hidden = true
   errorPanel.hidden = true
   publicToggle.checked = next.publicEnabled
+  const slackOn = Boolean(next.slackWebhookUrl)
+  slackBtn.classList.toggle('is-on', slackOn)
+  slackBtn.title = slackOn ? 'Slack tracking connected' : 'Slack tracking off'
   view.update(next)
   paintLockCopy()
   tickLock()
@@ -384,6 +396,71 @@ pinForm.addEventListener('submit', async (event) => {
     }
   } finally {
     pinSave.disabled = false
+  }
+})
+
+slackBtn.addEventListener('click', () => {
+  slackUrl.value = board?.slackWebhookUrl || ''
+  slackError.textContent = ''
+  if (typeof slackDialog.showModal === 'function') slackDialog.showModal()
+  else slackDialog.setAttribute('open', '')
+  window.setTimeout(() => slackUrl.focus(), 30)
+})
+
+slackDialog.addEventListener('close', () => {
+  slackError.textContent = ''
+})
+
+slackForm.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  slackError.textContent = ''
+  const webhookUrl = slackUrl.value.trim()
+  slackSave.disabled = true
+  try {
+    const next = await api('/api/admin/slack', {
+      method: 'POST',
+      body: { webhookUrl },
+    })
+    applyBoard(next)
+    slackDialog.close()
+    toast(webhookUrl ? 'slack webhook saved.' : 'slack tracking off.', 'success')
+  } catch (error) {
+    if (handleUnauthorized(error)) return
+    if (error.code === 'invalid_webhook_url') {
+      slackError.textContent = 'enter a valid Slack incoming webhook URL.'
+    } else {
+      slackError.textContent = 'could not save that webhook.'
+    }
+  } finally {
+    slackSave.disabled = false
+  }
+})
+
+slackTest.addEventListener('click', async () => {
+  slackError.textContent = ''
+  const webhookUrl = slackUrl.value.trim()
+  if (!webhookUrl) {
+    slackError.textContent = 'paste a Slack webhook URL first.'
+    return
+  }
+  slackTest.disabled = true
+  try {
+    await api('/api/admin/slack/test', {
+      method: 'POST',
+      body: { webhookUrl },
+    })
+    toast('test message sent.', 'success')
+  } catch (error) {
+    if (handleUnauthorized(error)) return
+    if (error.code === 'invalid_webhook_url') {
+      slackError.textContent = 'enter a valid Slack incoming webhook URL.'
+    } else if (error.code === 'webhook_failed') {
+      slackError.textContent = 'Slack did not accept that webhook.'
+    } else {
+      slackError.textContent = 'could not send the test.'
+    }
+  } finally {
+    slackTest.disabled = false
   }
 })
 

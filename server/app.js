@@ -21,6 +21,12 @@ import {
 } from './config.js'
 import { getSettings, getSquare, listSquares, setSetting } from './db.js'
 import { computeLock } from './lock.js'
+import {
+  createNotifier,
+  escapeSlackText,
+  isBotUserAgent,
+  validateSlackWebhookUrl,
+} from './notify.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC_DIR = path.join(__dirname, '..', 'public')
@@ -73,10 +79,11 @@ function makeLoginLimiter() {
   return { check, fail, reset }
 }
 
-export function createApp({ pool, now = () => Date.now() }) {
+export function createApp({ pool, now = () => Date.now(), notifier = null }) {
   const app = express()
   const production = process.env.NODE_ENV === 'production'
   const loginLimiter = makeLoginLimiter()
+  const slack = notifier || createNotifier({ pool })
 
   app.disable('x-powered-by')
   app.set('trust proxy', 1)
@@ -225,6 +232,7 @@ export function createApp({ pool, now = () => Date.now() }) {
       squares,
       lines: { count: lines.count, total: lines.total },
       lock: computeLock(settings.editCycle, t),
+      slackWebhookUrl: settings.slackWebhookUrl,
     }
   }
 
@@ -236,6 +244,13 @@ export function createApp({ pool, now = () => Date.now() }) {
   app.get('/', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache')
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'))
+    if (req.method === 'GET' && !isBotUserAgent(req.get('user-agent'))) {
+      slack.notify({
+        text: '👀 someone opened jacob bingo',
+        throttleKey: `site-open:${req.ip || 'unknown'}`,
+        throttleMs: 60_000,
+      })
+    }
   })
 
   app.get('/login', async (req, res) => {
@@ -280,6 +295,11 @@ export function createApp({ pool, now = () => Date.now() }) {
     const pin = req.body?.pin
     if (!isValidPin(pin)) {
       loginLimiter.fail(ip, t)
+      slack.notify({
+        text: '🚨 failed owner login attempt',
+        throttleKey: 'login-failed',
+        throttleMs: 60_000,
+      })
       return res.status(401).json({ error: 'invalid_pin' })
     }
 
@@ -287,6 +307,11 @@ export function createApp({ pool, now = () => Date.now() }) {
     const ok = await verifyPin(pin, settings.pin)
     if (!ok) {
       loginLimiter.fail(ip, t)
+      slack.notify({
+        text: '🚨 failed owner login attempt',
+        throttleKey: 'login-failed',
+        throttleMs: 60_000,
+      })
       return res.status(401).json({ error: 'invalid_pin' })
     }
 
@@ -300,6 +325,7 @@ export function createApp({ pool, now = () => Date.now() }) {
       [tokenHash, iso(t), iso(t + SESSION_TTL_MS)],
     )
     setSessionCookie(req, res, token, SESSION_TTL_MS)
+    slack.notify({ text: '🔐 owner signed in' })
     res.json({ ok: true })
   })
 
@@ -307,6 +333,7 @@ export function createApp({ pool, now = () => Date.now() }) {
     const session = await loadSession(req)
     if (session) {
       await pool.query('DELETE FROM sessions WHERE token_hash = $1', [session.tokenHash])
+      slack.notify({ text: '👋 owner signed out' })
     }
     clearSessionCookie(req, res)
     res.json({ ok: true })
@@ -319,6 +346,8 @@ export function createApp({ pool, now = () => Date.now() }) {
 
     const current = await getSquare(pool, id)
     if (!current) return res.status(404).json({ error: 'not_found' })
+    const squaresBefore = await listSquares(pool)
+    const linesBefore = countLines(squaresBefore)
 
     const body = req.body ?? {}
     const next = { ...current }
@@ -372,13 +401,43 @@ export function createApp({ pool, now = () => Date.now() }) {
       [id, next.resolution, next.publicVisible, next.completed, next.completedAt],
     )
 
-    res.json(await buildAdminBoard(now()))
+    const board = await buildAdminBoard(now())
+
+    if (resolutionChanged) {
+      slack.notify({
+        text: `✏️ resolution updated (square ${id + 1})\nold: ${escapeSlackText(current.resolution)}\nnew: ${escapeSlackText(next.resolution)}`,
+      })
+    }
+    if (next.completed !== current.completed) {
+      slack.notify({
+        text: next.completed
+          ? `✅ crossed off: ${escapeSlackText(next.resolution)}`
+          : `↩️ un-crossed: ${escapeSlackText(next.resolution)}`,
+      })
+    }
+    if (next.completed && !current.completed && board.lines.count > linesBefore.count) {
+      const lineText =
+        board.lines.count === 1 ? 'first bingo line!' : `${board.lines.count} bingo lines!`
+      slack.notify({ text: `🎉 ${lineText}` })
+    }
+    if (next.publicVisible !== current.publicVisible) {
+      slack.notify({
+        text: next.publicVisible
+          ? `👁️ visible on public: ${escapeSlackText(next.resolution)}`
+          : `🙈 hidden from public: ${escapeSlackText(next.resolution)}`,
+      })
+    }
+
+    res.json(board)
   })
 
   app.post('/api/admin/board-public', requireAuth, async (req, res) => {
     const value = req.body?.publicEnabled
     if (typeof value !== 'boolean') return res.status(400).json({ error: 'bad_value' })
     await setSetting(pool, 'public_enabled', value)
+    slack.notify({
+      text: value ? '🌐 public board turned on' : '🙈 public board turned off',
+    })
     res.json(await buildAdminBoard(now()))
   })
 
@@ -390,6 +449,7 @@ export function createApp({ pool, now = () => Date.now() }) {
       return res.status(409).json({ error: 'setup_already_locked', lock })
     }
     await setSetting(pool, 'edit_cycle', { setupComplete: true, requestedAt: null })
+    slack.notify({ text: '🔒 resolutions locked in' })
     res.json(await buildAdminBoard(t))
   })
 
@@ -401,6 +461,7 @@ export function createApp({ pool, now = () => Date.now() }) {
       return res.status(409).json({ error: 'wait_not_available', lock })
     }
     await setSetting(pool, 'edit_cycle', { setupComplete: true, requestedAt: t })
+    slack.notify({ text: '⏳ 1-hour edit wait started' })
     res.json(await buildAdminBoard(t))
   })
 
@@ -434,7 +495,42 @@ export function createApp({ pool, now = () => Date.now() }) {
       client.release()
     }
     setSessionCookie(req, res, token, SESSION_TTL_MS)
+    slack.notify({ text: '🔑 owner PIN changed' })
     res.json({ ok: true })
+  })
+
+  app.post('/api/admin/slack', requireAuth, async (req, res) => {
+    const raw = req.body?.webhookUrl
+    if (typeof raw !== 'string') {
+      return res.status(400).json({ error: 'invalid_webhook_url' })
+    }
+    const trimmed = raw.trim()
+    let value = ''
+    if (trimmed) {
+      const valid = validateSlackWebhookUrl(trimmed)
+      if (!valid) return res.status(400).json({ error: 'invalid_webhook_url' })
+      value = valid
+    }
+    await setSetting(pool, 'slack_webhook_url', value)
+    res.json(await buildAdminBoard(now()))
+  })
+
+  app.post('/api/admin/slack/test', requireAuth, async (req, res) => {
+    const raw = req.body?.webhookUrl
+    let url = typeof raw === 'string' ? raw.trim() : ''
+    if (!url) {
+      const settings = await getSettings(pool)
+      url = settings.slackWebhookUrl
+    }
+    const valid = validateSlackWebhookUrl(url)
+    if (!valid) return res.status(400).json({ error: 'invalid_webhook_url' })
+    try {
+      await slack.sendTest(valid)
+      res.json({ ok: true })
+    } catch (error) {
+      console.error(`[bingo] slack test failed: ${error.message}`)
+      res.status(502).json({ error: 'webhook_failed' })
+    }
   })
 
   app.use('/api', (req, res) => {

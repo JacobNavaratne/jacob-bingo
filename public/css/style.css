@@ -1054,6 +1054,11 @@ button {
   color: var(--fg);
 }
 
+.btn.is-on {
+  border-color: rgba(254, 128, 25, 0.5);
+  color: var(--accent);
+}
+
 .btn-danger {
   border-color: rgba(251, 73, 52, 0.55);
   color: var(--red);
@@ -1247,6 +1252,7 @@ dialog.modal[open] {
 
 .field textarea,
 .field input[type='text'],
+.field input[type='url'],
 .field input[type='password'] {
   width: 100%;
   padding: 0.7rem 0.8rem;
