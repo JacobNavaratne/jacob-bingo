@@ -102,18 +102,15 @@ after(async () => {
   await pool.end()
 })
 
-test('public board is seeded, has 25 squares with an empty crossed-off centre, and is safe', async () => {
+test('public board is seeded as a 4x4 grid with no centre block, and is safe', async () => {
   const { res, data, text } = await request('/api/board')
   assert.equal(res.status, 200)
   assert.equal(data.year, 2027)
   assert.equal(data.publicEnabled, true)
-  assert.equal(data.squares.length, 25)
-  const centre = data.squares.find((square) => square.id === 12)
-  assert.equal(centre.isFree, true)
-  assert.equal(centre.completed, true)
-  assert.equal(centre.resolution, null)
+  assert.equal(data.squares.length, 16)
+  assert.ok(data.squares.every((square) => !('isFree' in square)))
   assert.equal(data.lines.count, 0)
-  assert.equal(data.lines.total, 12)
+  assert.equal(data.lines.total, 10)
   assert.ok(!text.includes('"pin"'))
   assert.ok(!text.includes('salt'))
   assert.ok(!text.includes('hash'))
@@ -188,7 +185,7 @@ test('admin requires auth, login works, session cookie flags are set, logout rev
 
   r = await request('/api/admin/board', { cookie })
   assert.equal(r.res.status, 200)
-  assert.equal(r.data.squares.length, 25)
+  assert.equal(r.data.squares.length, 16)
   assert.equal(r.data.lock.phase, 'setup')
   assert.equal(r.data.lock.canRequest, false)
   assert.equal(r.data.lock.canEdit, true)
@@ -202,7 +199,7 @@ test('admin requires auth, login works, session cookie flags are set, logout rev
 
 test('hidden squares still count for bingo publicly and wording never leaks', async () => {
   const cookie = await login('201205', '10.0.0.3')
-  for (let id = 0; id <= 4; id++) {
+  for (let id = 0; id <= 3; id++) {
     const body = { completed: true }
     if (id === 0) body.publicVisible = false
     const r = await request(`/api/admin/squares/${id}`, {
@@ -233,10 +230,11 @@ test('hidden squares still count for bingo publicly and wording never leaks', as
   assert.equal(pub.data.publicEnabled, false)
   assert.equal(pub.data.squares.length, 0)
   assert.equal(pub.data.lines.count, 0)
+  assert.equal(pub.data.lines.total, 10)
   assert.ok(!pub.text.includes('Ship a project'))
 
   const admin = await request('/api/admin/board', { cookie })
-  assert.equal(admin.data.squares.length, 25)
+  assert.equal(admin.data.squares.length, 16)
   assert.ok(admin.data.squares[0].resolution.includes('Ship a project'))
 
   r = await request('/api/admin/board-public', {
@@ -381,16 +379,16 @@ test('setup allows setting resolutions, then lock in runs the wait 1h, open 3h, 
   assert.equal(r.data.lock.phase, 'waiting')
   assert.equal(r.data.lock.requestedAt, clock)
 
-  r = await request('/api/admin/squares/12', {
+  r = await request('/api/admin/squares/16', {
     method: 'POST',
     cookie,
     body: { completed: false },
   })
   assert.equal(r.res.status, 400)
-  assert.equal(r.data.error, 'free_square')
+  assert.equal(r.data.error, 'bad_square_id')
 })
 
-test('locking in setup shuffles tiles across the 24 non-centre positions', async () => {
+test('locking in setup shuffles tiles across all 16 positions', async () => {
   const cookie = await login('201205', '10.0.0.15')
 
   // Make one tile distinctive, including visibility, to prove whole tiles move.
@@ -402,35 +400,27 @@ test('locking in setup shuffles tiles across the 24 non-centre positions', async
   assert.equal(r.res.status, 200)
 
   const before = await request('/api/admin/board', { cookie })
-  const beforeTiles = before.data.squares
-    .filter((square) => !square.isFree)
-    .map((square) => square.resolution)
-  const lastBefore = before.data.squares.find((square) => square.id === 24)
+  const beforeTiles = before.data.squares.map((square) => square.resolution)
+  const lastBefore = before.data.squares.find((square) => square.id === 15)
 
   r = await request('/api/admin/setup/lock', { method: 'POST', cookie })
   assert.equal(r.res.status, 200)
   const after = r.data
 
-  const centre = after.squares.find((square) => square.id === 12)
-  assert.equal(centre.isFree, true)
-  assert.equal(centre.completed, true)
-  assert.equal(centre.resolution, '')
-
-  const afterTiles = after.squares
-    .filter((square) => !square.isFree)
-    .map((square) => square.resolution)
+  assert.equal(after.squares.length, 16)
+  const afterTiles = after.squares.map((square) => square.resolution)
   assert.deepEqual(afterTiles, [...beforeTiles].reverse())
   assert.deepEqual([...afterTiles].sort(), [...beforeTiles].sort())
 
-  const square24 = after.squares.find((square) => square.id === 24)
-  assert.equal(square24.resolution, 'Tile zero')
-  assert.equal(square24.publicVisible, false)
+  const square15 = after.squares.find((square) => square.id === 15)
+  assert.equal(square15.resolution, 'Tile zero')
+  assert.equal(square15.publicVisible, false)
   const square0 = after.squares.find((square) => square.id === 0)
   assert.equal(square0.resolution, lastBefore.resolution)
 
   const pub = await request('/api/board')
-  assert.equal(pub.data.squares.find((square) => square.id === 24).resolution, null)
-  assert.equal(pub.data.squares.find((square) => square.id === 24).hidden, true)
+  assert.equal(pub.data.squares.find((square) => square.id === 15).resolution, null)
+  assert.equal(pub.data.squares.find((square) => square.id === 15).hidden, true)
   assert.equal(pub.data.squares.find((square) => square.id === 0).resolution, lastBefore.resolution)
 })
 
@@ -662,7 +652,7 @@ test('slack webhook setting is admin-only and tracking events fire', async () =>
   )
 
   events.length = 0
-  for (let id = 0; id <= 4; id++) {
+  for (let id = 0; id <= 3; id++) {
     r = await request(`/api/admin/squares/${id}`, {
       method: 'POST',
       cookie,
@@ -731,4 +721,86 @@ test('slack webhook setting is admin-only and tracking events fire', async () =>
   })
   assert.equal(r.res.status, 200)
   assert.equal(r.data.slackWebhookUrl, '')
+})
+
+test('migrating an existing 5x5 board to 4x4 preserves all custom resolutions', async () => {
+  await resetDatabase(pool)
+  const client = await pool.connect()
+  try {
+    await client.query(`
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `)
+    await client.query(`
+      CREATE TABLE squares (
+        id INTEGER PRIMARY KEY,
+        row INTEGER NOT NULL CHECK (row BETWEEN 0 AND 4),
+        col INTEGER NOT NULL CHECK (col BETWEEN 0 AND 4),
+        resolution TEXT NOT NULL DEFAULT '',
+        public_visible BOOLEAN NOT NULL DEFAULT TRUE,
+        completed BOOLEAN NOT NULL DEFAULT FALSE,
+        completed_at TIMESTAMPTZ,
+        UNIQUE (row, col)
+      )
+    `)
+    await client.query(`
+      CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL
+      )
+    `)
+    await client.query(
+      `INSERT INTO settings (key, value) VALUES
+        ('public_enabled', $1::jsonb),
+        ('edit_cycle', $2::jsonb)`,
+      [JSON.stringify(false), JSON.stringify({ setupComplete: false, requestedAt: null })],
+    )
+    for (let id = 0; id < 25; id++) {
+      const row = Math.floor(id / 5)
+      const col = id % 5
+      let resolution = '🏃 filler one'
+      let publicVisible = true
+      let completed = false
+      if (id === 12) {
+        resolution = ''
+        completed = true
+      } else if (id < 10) {
+        resolution = `custom ${id}`
+        publicVisible = id !== 3 && id !== 9
+      }
+      await client.query(
+        `INSERT INTO squares (id, row, col, resolution, public_visible, completed)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, row, col, resolution, publicVisible, completed],
+      )
+    }
+  } finally {
+    client.release()
+  }
+
+  await migrate(pool)
+  const { rows } = await pool.query(
+    'SELECT id, row, col, resolution, public_visible, completed FROM squares ORDER BY id',
+  )
+  assert.equal(rows.length, 16)
+  for (let id = 0; id < 10; id++) {
+    assert.equal(rows[id].resolution, `custom ${id}`)
+    assert.equal(rows[id].row, Math.floor(id / 4))
+    assert.equal(rows[id].col, id % 4)
+  }
+  assert.equal(rows[3].public_visible, false)
+  assert.equal(rows[9].public_visible, false)
+  for (let id = 10; id < 16; id++) {
+    assert.equal(rows[id].resolution, '🏃 filler one')
+  }
+  const gridSize = await pool.query("SELECT value FROM settings WHERE key = 'grid_size'")
+  assert.equal(gridSize.rows[0].value, 4)
+  const pubEnabled = await pool.query("SELECT value FROM settings WHERE key = 'public_enabled'")
+  assert.equal(pubEnabled.rows[0].value, false)
+  const cycle = await pool.query("SELECT value FROM settings WHERE key = 'edit_cycle'")
+  assert.equal(cycle.rows[0].value.setupComplete, false)
 })

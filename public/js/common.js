@@ -1,13 +1,15 @@
+export const SIZE = 4
+
 export const LINES = (() => {
   const lines = []
-  for (let r = 0; r < 5; r++) {
-    lines.push(Array.from({ length: 5 }, (_, c) => r * 5 + c))
+  for (let r = 0; r < SIZE; r++) {
+    lines.push(Array.from({ length: SIZE }, (_, c) => r * SIZE + c))
   }
-  for (let c = 0; c < 5; c++) {
-    lines.push(Array.from({ length: 5 }, (_, r) => r * 5 + c))
+  for (let c = 0; c < SIZE; c++) {
+    lines.push(Array.from({ length: SIZE }, (_, r) => r * SIZE + c))
   }
-  lines.push(Array.from({ length: 5 }, (_, i) => i * 5 + i))
-  lines.push(Array.from({ length: 5 }, (_, i) => i * 5 + (4 - i)))
+  lines.push(Array.from({ length: SIZE }, (_, i) => i * SIZE + i))
+  lines.push(Array.from({ length: SIZE }, (_, i) => i * SIZE + (SIZE - 1 - i)))
   return lines
 })()
 
@@ -126,7 +128,7 @@ export function splitResolution(resolution) {
 export function computeLineInfo(squares) {
   const completed = new Set()
   for (const square of squares || []) {
-    if (square.isFree || square.completed) completed.add(square.id)
+    if (square.completed) completed.add(square.id)
   }
   const winning = LINES.filter((line) => line.every((id) => completed.has(id)))
   return {

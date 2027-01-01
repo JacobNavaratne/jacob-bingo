@@ -6,8 +6,8 @@ import {
   setServerNow,
   setupDialogBackdrop,
   toast,
-} from './common.js?v=2'
-import { createBoardView } from './board-view.js?v=2'
+} from './common.js?v=4'
+import { createBoardView } from './board-view.js?v=4'
 
 const loading = document.getElementById('loading')
 const errorPanel = document.getElementById('error-panel')
@@ -138,15 +138,6 @@ function applyLockToDialog() {
   if (!board || !squareDialog.open || editingId === null) return
   const square = board.squares.find((item) => item.id === editingId)
   if (!square) return
-  if (square.isFree) {
-    squareText.disabled = true
-    squarePublic.disabled = true
-    squareDone.disabled = true
-    squareSave.disabled = true
-    squareLockNote.textContent = 'centre square'
-    squareLockNote.classList.add('is-locked')
-    return
-  }
 
   squarePublic.disabled = false
   squareDone.disabled = false
@@ -208,10 +199,10 @@ async function refresh() {
 function openSquareDialog(square) {
   editingId = square.id
   squareKicker.textContent = `row ${square.row + 1} · column ${square.col + 1}`
-  squareTitle.textContent = square.isFree ? 'free space' : `square ${square.id + 1}`
+  squareTitle.textContent = `square ${square.id + 1}`
   squareText.value = square.resolution || ''
   squarePublic.checked = square.publicVisible !== false
-  squareDone.checked = Boolean(square.completed || square.isFree)
+  squareDone.checked = Boolean(square.completed)
   squareError.textContent = ''
   if (typeof squareDialog.showModal === 'function') squareDialog.showModal()
   else squareDialog.setAttribute('open', '')
@@ -229,7 +220,7 @@ squareForm.addEventListener('submit', async (event) => {
   event.preventDefault()
   if (editingId === null || !board) return
   const current = board.squares.find((item) => item.id === editingId)
-  if (!current || current.isFree) return
+  if (!current) return
 
   const body = {}
   const text = squareText.value.trim()

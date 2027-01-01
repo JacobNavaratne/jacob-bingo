@@ -1,14 +1,14 @@
 # jacob bingo
 
-Jacob's 2027 new year's bingo board. A 5×5 grid of resolutions, with a private owner view (PIN protected) and a public read-only view.
+Jacob's 2027 new year's bingo board. A 4×4 grid of resolutions with no centre block, a private owner view (PIN protected) and a public read-only view.
 
-- **Public board**: `/` shows the grid, crossed-off squares, and the bingo line counter. Each square can be hidden from the public; hidden squares still show as crossed off when completed.
+- **Public board**: `/` shows the 4×4 grid, crossed-off squares, and the bingo line counter (4 rows, 4 columns and 2 diagonals). Each square can be hidden from the public; hidden squares still show as crossed off when completed. Existing 5×5 boards migrate automatically, keeping custom resolutions and hidden flags.
 - **Owner login**: `/login` takes a 6-digit PIN (default `201205`, changeable from the owner page).
 - **Owner page**: `/admin` lets you mark squares done, hide squares, toggle the entire public board, change the PIN, and manage resolution editing windows.
 
 ## Resolution editing lock
 
-A fresh board starts in **setup** so you can write all your resolutions first. Press **lock in resolutions** when you are done and the 24 resolution tiles are shuffled randomly into their final positions. After that, editing the wording goes through a cooling-off cycle, persisted in Postgres and enforced server-side:
+A fresh board starts in **setup** so you can write all your resolutions first. Press **lock in resolutions** when you are done and the 16 resolution tiles are shuffled randomly into their final positions. After that, editing the wording goes through a cooling-off cycle, persisted in Postgres and enforced server-side:
 
 1. Locked: press **wait 1 hour to edit**.
 2. Wait 1 hour.

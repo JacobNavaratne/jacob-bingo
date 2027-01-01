@@ -1,41 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LINES, countLines, toAdminSquare, toPublicSquare } from '../server/bingo.js'
-import { FREE_ID } from '../server/config.js'
 
 function emptySquares() {
-  return Array.from({ length: 25 }, (_, id) => ({
+  return Array.from({ length: 16 }, (_, id) => ({
     id,
-    row: Math.floor(id / 5),
-    col: id % 5,
-    resolution: id === FREE_ID ? '' : `goal ${id}`,
+    row: Math.floor(id / 4),
+    col: id % 4,
+    resolution: `goal ${id}`,
     publicVisible: true,
-    completed: id === FREE_ID,
+    completed: false,
   }))
 }
 
-test('there are 12 lines: 5 rows, 5 columns and 2 diagonals', () => {
-  assert.equal(LINES.length, 12)
-  for (const line of LINES) assert.equal(line.length, 5)
+test('there are 10 lines on a 4x4 board: 4 rows, 4 columns and 2 diagonals', () => {
+  assert.equal(LINES.length, 10)
+  for (const line of LINES) assert.equal(line.length, 4)
 })
 
-test('centre free space alone is not a bingo', () => {
+test('fresh board has no bingo lines', () => {
   const lines = countLines(emptySquares())
   assert.equal(lines.count, 0)
-  assert.equal(lines.total, 12)
+  assert.equal(lines.total, 10)
 })
 
-test('completed rows, columns and diagonals all count and centre is free', () => {
+test('completed rows, columns and diagonals all count', () => {
   const squares = emptySquares()
-  // Top row (0,1,2,3,4)
-  for (let id = 0; id <= 4; id++) squares[id].completed = true
-  // Middle column (2,7,12,17,22) uses free centre
-  for (const id of [2, 7, 17, 22]) squares[id].completed = true
-  // Main diagonal (0,6,12,18,24) uses free centre
-  for (const id of [6, 18, 24]) squares[id].completed = true
+  // Top row (0,1,2,3)
+  for (let id = 0; id <= 3; id++) squares[id].completed = true
+  // Second column (1,5,9,13)
+  for (const id of [1, 5, 9, 13]) squares[id].completed = true
+  // Main diagonal (0,5,10,15)
+  for (const id of [0, 5, 10, 15]) squares[id].completed = true
+  // Anti diagonal (3,6,9,12)
+  for (const id of [3, 6, 9, 12]) squares[id].completed = true
   const lines = countLines(squares)
-  assert.equal(lines.count, 3)
-  assert.ok(lines.completeCells.includes(FREE_ID))
+  assert.equal(lines.count, 4)
+  assert.ok(lines.completeCells.includes(15))
 })
 
 test('public square strips hidden wording but keeps crossed-off state', () => {
@@ -50,6 +51,7 @@ test('public square strips hidden wording but keeps crossed-off state', () => {
   assert.equal(hiddenDone.hidden, true)
   assert.equal(hiddenDone.completed, true)
   assert.equal(hiddenDone.resolution, null)
+  assert.ok(!('isFree' in hiddenDone))
 
   const hiddenNotDone = toPublicSquare({
     id: 1,
@@ -87,4 +89,5 @@ test('admin square exposes full wording and public flag', () => {
   assert.equal(admin.resolution, 'secret goal')
   assert.equal(admin.publicVisible, false)
   assert.equal(admin.completed, true)
+  assert.ok(!('isFree' in admin))
 })

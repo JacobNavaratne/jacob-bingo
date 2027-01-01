@@ -1,4 +1,4 @@
-import { computeLineInfo, prefersReducedMotion, splitResolution } from './common.js?v=2'
+import { SIZE, computeLineInfo, prefersReducedMotion, splitResolution } from './common.js?v=4'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -11,10 +11,7 @@ function makeMark() {
   const tick = document.createElementNS(SVG_NS, 'path')
   tick.setAttribute('class', 'mark-tick')
   tick.setAttribute('d', 'M5.5 12.6l4.2 4.2 8.8-9.4')
-  const cross = document.createElementNS(SVG_NS, 'path')
-  cross.setAttribute('class', 'mark-cross')
-  cross.setAttribute('d', 'M7 7l10 10M17 7L7 17')
-  svg.append(tick, cross)
+  svg.append(tick)
   mark.append(svg)
   return mark
 }
@@ -52,14 +49,12 @@ function makeMiniTile(id) {
 }
 
 function isHidden(square) {
-  if (square.isFree) return false
   if (typeof square.hidden === 'boolean') return square.hidden
   return square.publicVisible === false
 }
 
 function squareLabel(square) {
   const where = `row ${square.row + 1}, column ${square.col + 1}`
-  if (square.isFree) return `Free space at ${where}, already crossed off`
   const done = Boolean(square.completed)
   const hidden = isHidden(square)
   if (hidden && !square.resolution) {
@@ -99,28 +94,28 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
   function build() {
     if (state.built) return
     if (desktopGrid) {
-      for (let id = 0; id < 25; id++) {
+      for (let id = 0; id < SIZE * SIZE; id++) {
         const tile = makeBigTile(id, 'tile', id)
         state.desktopTiles.set(id, tile)
         desktopGrid.appendChild(tile)
       }
     }
     if (miniGrid) {
-      for (let id = 0; id < 25; id++) {
+      for (let id = 0; id < SIZE * SIZE; id++) {
         const tile = makeMiniTile(id)
         state.miniTiles.set(id, tile)
         miniGrid.appendChild(tile)
       }
     }
     if (rowDeck) {
-      for (let row = 0; row < 5; row++) {
+      for (let row = 0; row < SIZE; row++) {
         const slide = document.createElement('section')
         slide.className = 'row-slide'
         slide.dataset.row = String(row)
         const cards = document.createElement('div')
         cards.className = 'row-cards'
-        for (let col = 0; col < 5; col++) {
-          const id = row * 5 + col
+        for (let col = 0; col < SIZE; col++) {
+          const id = row * SIZE + col
           const card = makeBigTile(id, 'row-card', col)
           state.rowCards.set(id, card)
           cards.appendChild(card)
@@ -130,7 +125,7 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
       }
     }
     if (rowPills) {
-      for (let row = 0; row < 5; row++) {
+      for (let row = 0; row < SIZE; row++) {
         const pill = document.createElement('button')
         pill.type = 'button'
         pill.className = 'row-pill'
@@ -144,7 +139,7 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
       }
     }
     if (deckDots) {
-      for (let row = 0; row < 5; row++) {
+      for (let row = 0; row < SIZE; row++) {
         const dot = document.createElement('span')
         dot.className = 'deck-dot'
         deckDots.appendChild(dot)
@@ -155,24 +150,17 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
   }
 
   function paintBig(element, square) {
-    const isFree = Boolean(square.isFree)
-    const done = Boolean(square.completed || isFree)
+    const done = Boolean(square.completed)
     const hidden = isHidden(square)
     const emoji = element.querySelector('.tile-emoji')
     const text = element.querySelector('.tile-text')
     const flag = element.querySelector('.tile-flag')
 
-    element.classList.toggle('is-free', isFree)
     element.classList.toggle('is-done', done)
     element.classList.toggle('is-hidden', hidden)
     element.setAttribute('aria-label', squareLabel(square))
 
-    if (isFree) {
-      emoji.hidden = true
-      emoji.textContent = ''
-      text.hidden = true
-      text.textContent = ''
-    } else if (hidden && !square.resolution) {
+    if (hidden && !square.resolution) {
       emoji.hidden = false
       emoji.textContent = '🔒'
       text.hidden = false
@@ -185,23 +173,19 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
       text.hidden = !parts.text
     }
 
-    if (flag) flag.hidden = !(mode === 'admin' && hidden && !isFree)
+    if (flag) flag.hidden = !(mode === 'admin' && hidden)
   }
 
   function paintMini(element, square) {
-    const isFree = Boolean(square.isFree)
-    const done = Boolean(square.completed || isFree)
+    const done = Boolean(square.completed)
     const hidden = isHidden(square)
     const glyph = element.querySelector('.mini-glyph')
 
-    element.classList.toggle('is-free', isFree)
     element.classList.toggle('is-done', done)
     element.classList.toggle('is-hidden', hidden)
     element.setAttribute('aria-label', squareLabel(square))
 
-    if (isFree) {
-      glyph.textContent = ''
-    } else if (hidden && !square.resolution) {
+    if (hidden && !square.resolution) {
       glyph.textContent = '🔒'
     } else {
       const parts = splitResolution(square.resolution)
@@ -238,7 +222,7 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
       dot.classList.toggle('is-active', index === row)
     })
     if (deckPrev) deckPrev.disabled = row <= 0
-    if (deckNext) deckNext.disabled = row >= 4
+    if (deckNext) deckNext.disabled = row >= SIZE - 1
     for (const [id, element] of state.miniTiles) {
       const square = state.byId.get(id)
       element.classList.toggle('in-row', Boolean(square && square.row === row))
@@ -246,7 +230,7 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
   }
 
   function setActiveRow(row, { scroll = true } = {}) {
-    const next = Math.max(0, Math.min(4, row))
+    const next = Math.max(0, Math.min(SIZE - 1, row))
     state.activeRow = next
     updateRowHighlight()
     if (scroll && rowDeck && rowDeck.clientWidth > 0) {
@@ -306,7 +290,7 @@ export function createBoardView({ mode = 'public', onTileClick } = {}) {
           if (!rowDeck.clientWidth) return
           const row = Math.max(
             0,
-            Math.min(4, Math.round(rowDeck.scrollLeft / rowDeck.clientWidth)),
+            Math.min(SIZE - 1, Math.round(rowDeck.scrollLeft / rowDeck.clientWidth)),
           )
           if (row !== state.activeRow) setActiveRow(row, { scroll: false })
         }, 70)

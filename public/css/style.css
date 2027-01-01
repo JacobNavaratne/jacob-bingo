@@ -325,9 +325,9 @@ button {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: clamp(0.5rem, 1.1vw, 0.95rem);
-  width: min(100%, 64rem);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(0.5rem, 1.2vw, 1rem);
+  width: min(100%, 56rem);
   margin-inline: auto;
 }
 
@@ -553,9 +553,9 @@ button {
 
 .mini-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
-  width: min(100%, 19rem);
+  width: min(100%, 17rem);
   padding: 8px;
   border: 1px solid var(--line-soft);
   border-radius: 16px;

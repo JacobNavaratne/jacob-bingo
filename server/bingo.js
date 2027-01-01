@@ -1,6 +1,6 @@
-import { FREE_ID, SIZE } from './config.js'
+import { SIZE } from './config.js'
 
-/** All 12 winning lines: 5 rows, 5 columns, 2 diagonals. */
+/** All winning lines on a 4x4 board: 4 rows, 4 columns, 2 diagonals. */
 export const LINES = (() => {
   const lines = []
   for (let r = 0; r < SIZE; r++) {
@@ -15,13 +15,12 @@ export const LINES = (() => {
 })()
 
 /**
- * Count fully completed lines from a map or array of squares with
- * `{ id, completed }`.
+ * Count fully completed lines from an array of squares with `{ id, completed }`.
  */
 export function countLines(squares) {
   const completed = new Set()
   for (const square of squares) {
-    if (square.id === FREE_ID || square.completed) completed.add(square.id)
+    if (square.completed) completed.add(square.id)
   }
   const winning = LINES.filter((line) => line.every((id) => completed.has(id)))
   return {
@@ -33,28 +32,24 @@ export function countLines(squares) {
 
 /** Square as sent to the public page. Never includes a hidden resolution. */
 export function toPublicSquare(square) {
-  const isFree = square.id === FREE_ID
-  const visible = isFree || square.publicVisible
+  const visible = Boolean(square.publicVisible)
   return {
     id: square.id,
     row: square.row,
     col: square.col,
-    isFree,
     hidden: !visible,
-    resolution: visible && !isFree ? square.resolution : null,
-    completed: isFree ? true : square.completed,
+    resolution: visible ? square.resolution : null,
+    completed: Boolean(square.completed),
   }
 }
 
 export function toAdminSquare(square) {
-  const isFree = square.id === FREE_ID
   return {
     id: square.id,
     row: square.row,
     col: square.col,
-    isFree,
-    resolution: isFree ? '' : square.resolution,
-    publicVisible: isFree ? true : square.publicVisible,
-    completed: isFree ? true : square.completed,
+    resolution: square.resolution,
+    publicVisible: Boolean(square.publicVisible),
+    completed: Boolean(square.completed),
   }
 }

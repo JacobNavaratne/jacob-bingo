@@ -1,5 +1,5 @@
-import { api, setServerNow, setupDialogBackdrop, splitResolution } from './common.js?v=2'
-import { createBoardView } from './board-view.js?v=2'
+import { api, setServerNow, setupDialogBackdrop, splitResolution } from './common.js?v=4'
+import { createBoardView } from './board-view.js?v=4'
 
 const detailDialog = document.getElementById('tile-dialog')
 const detailEmoji = document.getElementById('detail-emoji')
@@ -16,16 +16,14 @@ detailClose?.addEventListener('click', () => detailDialog.close())
 
 function openDetail(square) {
   const hidden = Boolean(square.hidden)
-  const done = Boolean(square.completed || square.isFree)
+  const done = Boolean(square.completed)
 
   detailEmoji.textContent = ''
   detailText.classList.remove('is-private')
   detailStatus.className = 'status-chip'
   detailKicker.textContent = `row ${square.row + 1} · column ${square.col + 1}`
 
-  if (square.isFree) {
-    detailText.textContent = 'free space, already crossed off.'
-  } else if (hidden) {
+  if (hidden) {
     detailText.classList.add('is-private')
     detailText.textContent = done
       ? 'this square is private, but it has been crossed off.'
@@ -39,11 +37,7 @@ function openDetail(square) {
     if (done) detailStatus.classList.add('is-done')
   }
 
-  detailStatus.textContent = square.isFree
-    ? 'free space'
-    : done
-      ? 'crossed off'
-      : 'not yet crossed off'
+  detailStatus.textContent = done ? 'crossed off' : 'not yet crossed off'
 
   if (typeof detailDialog.showModal === 'function') detailDialog.showModal()
   else detailDialog.setAttribute('open', '')

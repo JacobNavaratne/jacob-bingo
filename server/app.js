@@ -11,9 +11,8 @@ import {
   setSessionCookie,
   verifyPin,
 } from './auth.js'
-import { countLines, toAdminSquare, toPublicSquare } from './bingo.js'
+import { LINES, countLines, toAdminSquare, toPublicSquare } from './bingo.js'
 import {
-  FREE_ID,
   MAX_RESOLUTION_LENGTH,
   SESSION_TTL_MS,
   SIZE,
@@ -214,7 +213,7 @@ export function createApp({
         ...base,
         publicEnabled: false,
         squares: [],
-        lines: { count: 0, total: 12 },
+        lines: { count: 0, total: LINES.length },
       }
     }
     const squares = (await listSquares(pool)).map(toPublicSquare)
@@ -348,7 +347,6 @@ export function createApp({
   app.post('/api/admin/squares/:id', requireAuth, async (req, res) => {
     const id = parseId(req.params.id)
     if (id === null) return res.status(400).json({ error: 'bad_square_id' })
-    if (id === FREE_ID) return res.status(400).json({ error: 'free_square' })
 
     const current = await getSquare(pool, id)
     if (!current) return res.status(404).json({ error: 'not_found' })
@@ -466,10 +464,8 @@ export function createApp({
       const { rows } = await client.query(
         `SELECT id, resolution, public_visible, completed, completed_at
          FROM squares
-         WHERE id <> $1
          ORDER BY id
          FOR UPDATE`,
-        [FREE_ID],
       )
       const positions = rows.map((row) => row.id)
       const tiles = rows.map((row) => ({

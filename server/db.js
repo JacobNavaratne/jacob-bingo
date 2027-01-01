@@ -1,13 +1,11 @@
 import pg from 'pg'
 import { hashPin } from './auth.js'
-import {
-  DEFAULT_PIN,
-  DEFAULT_RESOLUTIONS,
-  FREE_ID,
-  SIZE,
-} from './config.js'
+import { DEFAULT_PIN, DEFAULT_RESOLUTIONS, SIZE } from './config.js'
 
 const { Pool } = pg
+
+const TOTAL = SIZE * SIZE
+const LEGACY_FILLER = /^(?:🏃\s*)?filler(?:\s+one)?$/i
 
 export function createPool(connectionString) {
   let ssl
@@ -27,6 +25,82 @@ export function createPool(connectionString) {
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   })
+}
+
+async function insertSquare(client, id, resolution, publicVisible, completed, completedAt) {
+  await client.query(
+    `INSERT INTO squares (id, row, col, resolution, public_visible, completed, completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      id,
+      Math.floor(id / SIZE),
+      id % SIZE,
+      resolution,
+      publicVisible,
+      completed,
+      completedAt,
+    ],
+  )
+}
+
+async function seedBoard(client) {
+  for (let id = 0; id < TOTAL; id++) {
+    await insertSquare(client, id, DEFAULT_RESOLUTIONS[id] || '', true, false, null)
+  }
+}
+
+/**
+ * Migrate an old 5x5 board (with a free centre square) to a 4x4 board.
+ * Custom resolutions are kept first; duplicate "filler one" placeholders fill the rest
+ * and any extras are only dropped after all real resolutions are placed.
+ */
+async function migrateLegacy5x5(client) {
+  const { rows } = await client.query(
+    `SELECT id, row, col, resolution, public_visible, completed, completed_at
+     FROM squares ORDER BY row, col, id`,
+  )
+  const nonFree = rows.filter((row) => !(row.row === 2 && row.col === 2))
+  const isFiller = (row) => {
+    const text = String(row.resolution || '').trim()
+    return !text || LEGACY_FILLER.test(text)
+  }
+  const real = nonFree.filter((row) => !isFiller(row))
+  const fillers = nonFree.filter(isFiller)
+
+  let chosen = [...real]
+  if (chosen.length > TOTAL) {
+    const overflow = chosen.slice(TOTAL).map((row) => row.resolution)
+    chosen = chosen.slice(0, TOTAL)
+    await client.query(
+      `INSERT INTO settings (key, value, updated_at)
+       VALUES ('legacy_overflow_resolutions', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+      [JSON.stringify(overflow)],
+    )
+  } else {
+    chosen = [...chosen, ...fillers.slice(0, TOTAL - chosen.length)]
+  }
+  while (chosen.length < TOTAL) {
+    chosen.push({
+      resolution: DEFAULT_RESOLUTIONS[chosen.length] || '',
+      public_visible: true,
+      completed: false,
+      completed_at: null,
+    })
+  }
+
+  await client.query('DELETE FROM squares')
+  for (let id = 0; id < TOTAL; id++) {
+    const tile = chosen[id]
+    await insertSquare(
+      client,
+      id,
+      tile.resolution,
+      tile.public_visible,
+      tile.completed,
+      tile.completed_at,
+    )
+  }
 }
 
 export async function migrate(pool) {
@@ -68,29 +142,6 @@ export async function migrate(pool) {
       'CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires_at)',
     )
 
-    const nowIso = new Date().toISOString()
-    for (let id = 0; id < SIZE * SIZE; id++) {
-      const row = Math.floor(id / SIZE)
-      const col = id % SIZE
-      const isFree = id === FREE_ID
-      const resolution = isFree ? '' : DEFAULT_RESOLUTIONS[id] || ''
-      await client.query(
-        `INSERT INTO squares (id, row, col, resolution, public_visible, completed, completed_at)
-         VALUES ($1, $2, $3, $4, TRUE, $5, $6)
-         ON CONFLICT (id) DO NOTHING`,
-        [id, row, col, resolution, isFree, isFree ? nowIso : null],
-      )
-    }
-
-    // The centre square is always empty, public and crossed off.
-    await client.query(
-      `UPDATE squares
-       SET resolution = '', public_visible = TRUE, completed = TRUE,
-           completed_at = COALESCE(completed_at, NOW())
-       WHERE id = $1`,
-      [FREE_ID],
-    )
-
     const pin = await hashPin(DEFAULT_PIN)
     await client.query(
       `INSERT INTO settings (key, value) VALUES ('pin', $1::jsonb)
@@ -120,6 +171,34 @@ export async function migrate(pool) {
           updated_at = NOW()
       WHERE key = 'edit_cycle' AND NOT (value ? 'setupComplete')
     `)
+
+    const gridSizeResult = await client.query(
+      "SELECT value FROM settings WHERE key = 'grid_size'",
+    )
+    const countResult = await client.query('SELECT COUNT(*)::int AS count FROM squares')
+    const squareCount = countResult.rows[0].count
+
+    if (!gridSizeResult.rows.length) {
+      if (squareCount > 0) {
+        await migrateLegacy5x5(client)
+      } else {
+        await seedBoard(client)
+      }
+      await client.query(
+        `INSERT INTO settings (key, value, updated_at)
+         VALUES ('grid_size', $1::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [JSON.stringify(SIZE)],
+      )
+    } else if (Number(gridSizeResult.rows[0].value) !== SIZE) {
+      await migrateLegacy5x5(client)
+      await client.query(
+        "UPDATE settings SET value = $1::jsonb, updated_at = NOW() WHERE key = 'grid_size'",
+        [JSON.stringify(SIZE)],
+      )
+    } else if (squareCount === 0) {
+      await seedBoard(client)
+    }
 
     await client.query('COMMIT')
   } catch (error) {
